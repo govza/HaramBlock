@@ -428,6 +428,7 @@ export class BackgroundRpc {
           sessionId,
         },
         priority,
+        isIncognito,
         traceparent,
       });
     } catch (error) {

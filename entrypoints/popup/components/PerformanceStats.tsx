@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 
 import { CopyLogsButton } from '@/entrypoints/popup/components/footer/CopyLogsButton';
 import { useHostDataContext } from '@/entrypoints/popup/context/HostDataContext';
-import { imagePredictionsAtOwnerStrictness } from '@/utils/db/imagePredictionsAtOwnerStrictness';
 import { t } from '@/utils/i18n';
+import { imagePredictionsAtOwnerStrictness } from '@/utils/imagePredictionsAtOwnerStrictness';
 import { type LatencySnapshot } from '@/utils/inference/shared/latencyTracker';
 import { backgroundRpc } from '@/utils/messaging/popup';
 import { type IImagePrediction } from '@/utils/types';

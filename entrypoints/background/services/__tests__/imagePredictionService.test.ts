@@ -118,6 +118,23 @@ describe('ImagePredictionService recording an inferred prediction', () => {
   });
 });
 
+describe('ImagePredictionService answering a prediction it does not cache', () => {
+  it('answers at the reader host strictness, without raw fields, and leaves the cache empty', async () => {
+    const { service, onReportPending } = setup();
+    strictnessByHost.set('example.com', 0.95);
+
+    const lenient = await service.uncachedPredictionFor(inferred(), READER);
+    strictnessByHost.set('example.com', 0.5);
+    const strict = await service.uncachedPredictionFor(inferred(), READER);
+
+    expect(lenient.predictions).toEqual([detection(0.1), detection(0.6)]);
+    expect(strict.predictions).toEqual([detection(0.6)]);
+    expect(strict).not.toHaveProperty('scoreGrid');
+    expect(await cachedRow()).toBeUndefined();
+    expect(onReportPending).not.toHaveBeenCalled();
+  });
+});
+
 describe('ImagePredictionService reading one cached image', () => {
   it('answers a row cached under another host at the reader host strictness, without raw fields', async () => {
     const { service } = setup();

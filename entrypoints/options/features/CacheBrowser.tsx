@@ -3,8 +3,8 @@ import { type ReactNode, useMemo, useState } from 'react';
 
 import { LoadingSpinner } from '@/entrypoints/options/components/LoadingSpinner';
 import { useHostDataContext } from '@/entrypoints/popup/context/HostDataContext';
-import { imagePredictionsAtOwnerStrictness } from '@/utils/db/imagePredictionsAtOwnerStrictness';
 import { t } from '@/utils/i18n';
+import { imagePredictionsAtOwnerStrictness } from '@/utils/imagePredictionsAtOwnerStrictness';
 import { getLogger } from '@/utils/telemetry';
 import {
   type ForcedVisibility,

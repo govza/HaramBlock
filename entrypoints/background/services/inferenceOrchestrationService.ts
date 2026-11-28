@@ -25,9 +25,11 @@ import type {
   IGifFrameMetadata,
   IGifFramePrediction,
   IHostSettings,
+  IImagePrediction,
   IMediaMetadata,
   ImageInferenceResult,
   IInferenceTask,
+  IPredictionReader,
   IRawImagePrediction,
 } from '@/utils/types';
 
@@ -135,6 +137,11 @@ function lookaheadSessionOf(mediaMetadata: IMediaMetadata): string | null {
   return mediaMetadata.kind === 'frame' && mediaMetadata.sampleKind === 'lookahead' ? mediaMetadata.sessionId : null;
 }
 
+const readerOf = ({ hostname, isIncognito }: { hostname: string; isIncognito?: boolean }): IPredictionReader => ({
+  hostname,
+  isIncognito: isIncognito ?? false,
+});
+
 const CANCELLED_SESSION_MEMORY = 256;
 
 function modelAttributes(): Record<string, string> {
@@ -181,10 +188,7 @@ export class InferenceOrchestrationService {
     if (mediaMetadata.kind === 'image') {
       const cacheSpan = tracer.startSpan(SPAN.cache, { attributes }, traceContext);
       try {
-        const cached = await this.imagePredictionService.cachedPredictionFor(imageSrc, {
-          hostname,
-          isIncognito: isIncognito ?? false,
-        });
+        const cached = await this.imagePredictionService.cachedPredictionFor(imageSrc, readerOf(args));
 
         if (cached) {
           this.sendImageResultsToContent([{ status: 'ok', prediction: cached, traceparent }], hostname);
@@ -482,7 +486,8 @@ export class InferenceOrchestrationService {
         const framePrediction = this.toFramePrediction(imagePrediction, task.mediaMetadata);
         this.sendFrameResultsToContent([{ status: 'ok', prediction: framePrediction, traceparent }], task.hostname);
       } else if (task.mediaMetadata.kind === 'gifFrame') {
-        const gifFramePrediction = this.toGifFramePrediction(imagePrediction, task.mediaMetadata);
+        const thresholded = await this.imagePredictionService.uncachedPredictionFor(imagePrediction, readerOf(task));
+        const gifFramePrediction = this.toGifFramePrediction(thresholded, task.mediaMetadata);
         this.sendGifFrameResultsToContent(
           [{ status: 'ok', prediction: gifFramePrediction, traceparent }],
           task.hostname,
@@ -490,7 +495,7 @@ export class InferenceOrchestrationService {
       } else {
         const prediction = await this.imagePredictionService.recordInferredPrediction(
           { ...imagePrediction, modelId: getCurrentModelId() ?? 'unknown' },
-          { hostname: task.hostname, isIncognito: task.isIncognito ?? false },
+          readerOf(task),
         );
         this.sendImageResultsToContent([{ status: 'ok', prediction, traceparent }], task.hostname);
       }
@@ -520,10 +525,7 @@ export class InferenceOrchestrationService {
     };
   }
 
-  private toGifFramePrediction(
-    imagePrediction: IRawImagePrediction,
-    gifMetadata: IGifFrameMetadata,
-  ): IGifFramePrediction {
+  private toGifFramePrediction(imagePrediction: IImagePrediction, gifMetadata: IGifFrameMetadata): IGifFramePrediction {
     return {
       sessionId: gifMetadata.sessionId,
       hostname: imagePrediction.hostname,

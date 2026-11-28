@@ -215,6 +215,17 @@ describe('BackgroundRpc called from an incognito tab', () => {
     expect(inferenceService.scheduleInferenceTask).toHaveBeenCalledWith(expect.objectContaining({ isIncognito: true }));
   });
 
+  it('schedules a GIF frame so that it is thresholded as an incognito reader', async () => {
+    hostSettingsService.getHostSettings.mockResolvedValue({});
+    const frame = { kind: 'blob', src: 'https://example.com/a.gif', hostname: 'example.com' };
+
+    await rpc.postInferenceGifFrame(frame as never);
+
+    expect(inferenceService.scheduleInferenceTask).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isIncognito: true, input: expect.objectContaining({ kind: 'blob' }) as unknown }),
+    );
+  });
+
   it('reads host settings as an incognito caller without the content script saying so', async () => {
     await rpc.getHostSettings('example.com');
 

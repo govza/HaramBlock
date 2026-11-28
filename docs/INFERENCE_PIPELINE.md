@@ -33,28 +33,35 @@ and 7 in `entrypoints/background/services/`.
 
 ### Strictness is applied on read
 
-Image and video frame tasks run at the score floor (`MIN_SCORE_THRESHOLD`) and semantic models add
-their score grid, so the result (`IRawImagePrediction`) does not depend on any host's strictness.
-GIF frames are the exception: they are thresholded at the host's strictness during postprocess and
-never cached. The `imagePredictions` row (`IStoredImagePrediction`) is that raw record: floor
+Every task (image, video frame, GIF frame) runs at the score floor (`MIN_SCORE_THRESHOLD`) and
+semantic models add their score grid, so the result (`IRawImagePrediction`) does not depend on any
+host's strictness. The `imagePredictions` row (`IStoredImagePrediction`) is that raw record: floor
 detections for instance models, the score grid (and no detections) for semantic ones,
 `topUnsafeScore`, and a `formatVersion` (`IMAGE_PREDICTION_FORMAT_VERSION`); a row in another format
 reads as a miss and is dropped by `deleteExpired()`.
 
 `imagePredictionAt` (`utils/imagePredictionAt.ts`) turns a raw record into the `IImagePrediction` a
 content script consumes at a given strictness: it re-thresholds with `predictionsAt`, recomputes the
-mask transform and drops the score grid. The two types are siblings over `IImageInferenceRecord`,
-and `IImagePrediction` declares `scoreGrid?: never`, so passing a raw or stored record where a
-content-ready one is expected fails to compile. In the background, `ImagePredictionService` is the
-one module that holds raw and stored image records: `recordInferredPrediction` caches a fresh result
-and `cachedPredictionFor` / `cachedPredictionsFor` read the cache, and each answers at the reader
-host's strictness (from `HostSettingsService`), so every image prediction leaving for a content
-script goes through it: the `'ok'` emit after inference, the cache-hit emit, and
-`BackgroundRpc.getCachedPredictions` / `getCachedImagePrediction`. It also owns the Incognito Tab
-rule: such a reader gets nothing from the cache and leaves nothing in it, but is still answered at
-its strictness. Pages that read the table straight from IndexedDB (Cache Browser, Performance
-Statistics) use `imagePredictionsAtOwnerStrictness` to show each row at its owning host's
-strictness. A strictness change therefore no longer clears the host's image cache.
+mask transform and builds the result field by field, so the score grid and a cache row's bookkeeping
+never reach content. The two types are siblings over `IImageInferenceRecord`, and `IImagePrediction`
+declares `scoreGrid?: never`, so passing a raw or stored record where a content-ready one is
+expected fails to compile.
+
+In the background, `ImagePredictionService` is the one module that holds raw and stored image
+records, and each of its methods answers at the reader host's strictness (from
+`HostSettingsService`): `recordInferredPrediction` caches a fresh image result,
+`cachedPredictionFor` / `cachedPredictionsFor` read the cache, and `uncachedPredictionFor`
+thresholds a result that is never cached. Every image and GIF frame prediction leaving for a content
+script goes through it: the image `'ok'` emit after inference, the cache-hit emit,
+`BackgroundRpc.getCachedPredictions` / `getCachedImagePrediction`, and the GIF frame `'ok'` emit
+(`uncachedPredictionFor`, since GIF frames are never cached). It also owns the Incognito Tab rule:
+such a reader gets nothing from the cache and leaves nothing in it, but is still answered at its
+strictness. Video frames are the exception: they reach content raw (floor detections and score grid)
+and the video session thresholds them itself.
+
+Pages that read the table straight from IndexedDB (Cache Browser, Performance Statistics) use
+`imagePredictionsAtOwnerStrictness` to show each row at its owning host's strictness. A strictness
+change therefore no longer clears the host's image cache.
 
 ## Runtime: ONNX Runtime Web in a service worker
 

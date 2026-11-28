@@ -10,4 +10,4 @@ export {
   ort,
   switchModel,
 } from '@/utils/inference/runtimes/onnx/modelLoader';
-export { processInferenceBatch, processInferenceTask } from '@/utils/inference/runtimes/onnx/prediction';
+export { processInferenceBatch } from '@/utils/inference/runtimes/onnx/prediction';

@@ -15,8 +15,8 @@ export const IMAGE_PREDICTION_FORMAT_VERSION = 1;
 const isCurrentFormat = (record: IStoredImagePrediction): boolean =>
   record.formatVersion === IMAGE_PREDICTION_FORMAT_VERSION;
 
-export const isLiveImagePrediction = (record: IStoredImagePrediction, now: number = Date.now()): boolean =>
-  isCurrentFormat(record) && isValidPrediction(record, now);
+export const isLiveImagePrediction = (record: IStoredImagePrediction): boolean =>
+  isCurrentFormat(record) && isValidPrediction(record);
 
 export const toStoredImagePrediction = (
   prediction: IRawImagePrediction,
@@ -139,6 +139,7 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
   /**
    * Stores the user's toggle and resolves whether the row became `pending`: only a flip on a row that
    * already carries a Report Status does, so a row rejected or migrated when written stays unreported.
+   * A row in another storage format is left alone: it reads as a miss and must never become reportable.
    */
   async setForcedVisibility(src: string, forcedVisibility: ForcedVisibility, changedAt: number): Promise<boolean> {
     if (isCacheDisabled) return false;
@@ -146,6 +147,7 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
     await this.table
       .where('src')
       .equals(src)
+      .and(isCurrentFormat)
       .modify(row => {
         const isFlip = row.forcedVisibility !== forcedVisibility;
         row.forcedVisibility = forcedVisibility;

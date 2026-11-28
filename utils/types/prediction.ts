@@ -81,12 +81,21 @@ export interface IImagePrediction extends IImageInferenceRecord {
 }
 
 /**
- * An inference result before any reader's strictness is applied. For image and video frame tasks its detections are
- * at the score floor and a semantic model adds its score grid; GIF frame tasks are already thresholded at the host's
- * strictness. Only `imagePredictionAt` turns it into what a content script receives.
+ * An inference result before any reader's strictness is applied: its detections are at the score floor and a semantic
+ * model adds its score grid. For an image or a GIF frame, only `imagePredictionAt` turns it into what a content script
+ * receives; a video frame is sent raw and thresholded by its video session.
  */
 export interface IRawImagePrediction extends IImageInferenceRecord {
   scoreGrid?: IScoreGrid;
+}
+
+/**
+ * The Reader a prediction is answered for: the host whose strictness applies and whether the page is in an Incognito
+ * Tab, which reads nothing from the cache and leaves nothing in it.
+ */
+export interface IPredictionReader {
+  hostname: string;
+  isIncognito: boolean;
 }
 
 export type ReportStatus = 'pending' | 'reported' | 'rejected';

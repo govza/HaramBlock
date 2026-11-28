@@ -17,7 +17,6 @@ export function processSemanticSegmentation({
   scoreThreshold,
   originalWidth,
   originalHeight,
-  includeScoreGrid = false,
 }: PostprocessContext): PostprocessResult {
   const [modelHeight, modelWidth] = config.imgsz;
 
@@ -73,8 +72,8 @@ export function processSemanticSegmentation({
   };
   const classNameOf = (classId: number) => config.names[classId] ?? `class_${classId}`;
   const cells = new SemanticCells(geometry, classNameOf);
-  const gridProbabilities = includeScoreGrid ? new Uint8Array(subW * subH) : null;
-  const gridClassIds = includeScoreGrid ? new Uint8Array(subW * subH) : null;
+  const gridProbabilities = new Uint8Array(subW * subH);
+  const gridClassIds = new Uint8Array(subW * subH);
 
   let topUnsafeScore = 0;
   let bufferIdx = 0;
@@ -101,10 +100,8 @@ export function processSemanticSegmentation({
         const prob = 1 / expSum;
         topUnsafeScore = Math.max(topUnsafeScore, prob);
         if (prob >= scoreThreshold) cells.add(bufferIdx, maxClass, prob);
-        if (gridProbabilities && gridClassIds) {
-          gridProbabilities[bufferIdx] = quantizeProbability(prob);
-          gridClassIds[bufferIdx] = maxClass;
-        }
+        gridProbabilities[bufferIdx] = quantizeProbability(prob);
+        gridClassIds[bufferIdx] = maxClass;
       }
 
       bufferIdx++;
@@ -112,7 +109,6 @@ export function processSemanticSegmentation({
   }
 
   const predictions = cells.predictions(targetClassIndices);
-  if (!gridProbabilities || !gridClassIds) return { predictions, topUnsafeScore };
   const classNames = Object.fromEntries([...targetClassIndices].map(classId => [classId, classNameOf(classId)]));
   return {
     predictions,
