@@ -87,10 +87,13 @@ Image rows (`imagePredictions`) and video sample buckets (`videoSampleBuckets`) 
 
 No status means never reported. The rules, all applied where the row is written:
 
-- **`storeOwn`** decides eligibility once, in the cache service (`isEligibleForReport` with
-  `shippedModelIdsOf`, which holds both id forms). An eligible image row is `pending`; a rejected
-  one has no status. A video bucket becomes `pending` when the write changed its samples, keeps its
-  status when the write added nothing, and loses it when the write is not eligible.
+- **Recording an inferred result** (`ImagePredictionService.recordInferredPrediction`,
+  `VideoPredictionCacheService.recordInferredSamples`) decides eligibility once
+  (`isEligibleForReport` with `shippedModelIdsOf`, which holds both id forms; for images through
+  `inferredImageReportTracking` in `utils/cloudPredictions/reportTracking.ts`). An eligible image
+  row is `pending`; a rejected one has no status. A video bucket becomes `pending` when the write
+  changed its samples, keeps its status when the write added nothing, and loses it when the write is
+  not eligible.
 - **`setForcedVisibility`** re-reports only on a real flip, and only a record that already has a
   status: an image row goes back to `pending`; a video marks its earliest bucket that has a status,
   and nothing when it has none (the first bucket stored later is `pending` anyway and is reported
@@ -100,10 +103,11 @@ No status means never reported. The rules, all applied where the row is written:
   it, so the next bucket that passed the filter carries it instead.
 - **`touch` and `rehome`** never change the status.
 - **`reportHostname`.** A record's `hostname` follows the last page the media was seen on: `rehome`
-  moves an image row's, and every video `storeOwn` moves the bucket's and the meta row's, even when
-  it adds no samples. So a record that becomes `pending` in `storeOwn` also gets `reportHostname`,
-  the page hostname that passed the filter, and keeps it for as long as it keeps its status. A
-  report carries `reportHostname`, never `hostname`: a later private-host page is never sent.
+  moves an image row's, and every video `recordInferredSamples` moves the bucket's and the meta
+  row's, even when it adds no samples. So a record that becomes `pending` when it is recorded also
+  gets `reportHostname`, the page hostname that passed the filter, and keeps it for as long as it
+  keeps its status. A report carries `reportHostname`, never `hostname`: a later private-host page
+  is never sent.
 - **Migrated rows.** v4 image rows are kept as `'local'` with no status, so they are never reported,
   toggled or not: their `cacheControl` may be a synthesised value. v4 video buckets are dropped.
 

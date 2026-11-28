@@ -13,7 +13,8 @@ the background runs inference and sends predictions back -> the content script s
 Background stages (per image):
 
 1. **Cache check** - `InferenceOrchestrationService.scheduleInferenceTask` looks up cached
-   predictions by `src` (IndexedDB). Hit -> return immediately, no inference.
+   predictions by `src` (IndexedDB). Hit -> return immediately (at the reader's strictness, see
+   below), no inference.
 2. **Enqueue** - miss -> a task enters `QueueService` with a priority (active tab first).
 3. **Decode** - `prepareImage` turns the transferable `ImageBitmap` / blob / URL into a bitmap.
 4. **Preprocess** - `preprocessImage` letterboxes to the model size and fills an NCHW float32
@@ -22,11 +23,37 @@ Background stages (per image):
    here.
 6. **Postprocess** - per-pixel argmax/softmax -> per-class masks -> bbox -> RLE (details in
    MODEL.md).
-7. **Cache + emit** - store predictions in IndexedDB, send them to the content script.
+7. **Cache + emit** - store the raw record in IndexedDB, send the thresholded prediction to the
+   content script.
 8. **Style** - the content script applies blur / mask overlays.
 
 Steps 3-6 live in `utils/inference/runtimes/onnx/prediction.ts` (`processInferenceBatch`); steps 1-2
 and 7 in `entrypoints/background/services/`.
+
+### Strictness is applied on read
+
+Image and video frame tasks run at the score floor (`MIN_SCORE_THRESHOLD`) and semantic models add
+their score grid, so the result (`IRawImagePrediction`) does not depend on any host's strictness.
+GIF frames are the exception: they are thresholded at the host's strictness during postprocess and
+never cached. The `imagePredictions` row (`IStoredImagePrediction`) is that raw record: floor
+detections for instance models, the score grid (and no detections) for semantic ones,
+`topUnsafeScore`, and a `formatVersion` (`IMAGE_PREDICTION_FORMAT_VERSION`); a row in another format
+reads as a miss and is dropped by `deleteExpired()`.
+
+`imagePredictionAt` (`utils/imagePredictionAt.ts`) turns a raw record into the `IImagePrediction` a
+content script consumes at a given strictness: it re-thresholds with `predictionsAt`, recomputes the
+mask transform and drops the score grid. The two types are siblings over `IImageInferenceRecord`,
+and `IImagePrediction` declares `scoreGrid?: never`, so passing a raw or stored record where a
+content-ready one is expected fails to compile. In the background, `ImagePredictionService` is the
+one module that holds raw and stored image records: `recordInferredPrediction` caches a fresh result
+and `cachedPredictionFor` / `cachedPredictionsFor` read the cache, and each answers at the reader
+host's strictness (from `HostSettingsService`), so every image prediction leaving for a content
+script goes through it: the `'ok'` emit after inference, the cache-hit emit, and
+`BackgroundRpc.getCachedPredictions` / `getCachedImagePrediction`. It also owns the Incognito Tab
+rule: such a reader gets nothing from the cache and leaves nothing in it, but is still answered at
+its strictness. Pages that read the table straight from IndexedDB (Cache Browser, Performance
+Statistics) use `imagePredictionsAtOwnerStrictness` to show each row at its owning host's
+strictness. A strictness change therefore no longer clears the host's image cache.
 
 ## Runtime: ONNX Runtime Web in a service worker
 
@@ -209,7 +236,7 @@ isolation; use the popup stats (below) for end-to-end. Key findings: concurrent 
 
 - **Popup -> Performance Statistics** (`entrypoints/popup/components/PerformanceStats.tsx`), over
   cached predictions:
-  - **Detections** - total detections on total images.
+  - **Detections** - total detections on total images, at each row's host strictness.
   - **Inference** - median per-image `inferenceTime` (per-image share of the batch).
   - **Throughput** - `1000 / mean(inferenceTime)` (an inference-speed metric, not wall-clock).
   - **E2E** - median `e2eTime` (request -> result, includes queue wait).

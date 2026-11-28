@@ -35,7 +35,9 @@ Masking, Sample Lattice, Verdict Timeline) lives in [VIDEO_PROCESSING.md](VIDEO_
   document paints (and leaves a dead pipeline if navigation is canceled)
 - `core/` - `DomObserver`, `MediaPipeline`, `ImageProcessor`, `VideoProcessor`, `InferenceTracker`
 - `communication/` - `listener.ts` (inbound broadcasts), `sender.ts` (requests to background)
-- `hooks/useHostData.ts` - settings + cached predictions
+- `hooks/useHostData.ts` - settings + cached predictions (already thresholded at this host's
+  strictness by the background; content never sees raw scores, see
+  [INFERENCE_PIPELINE.md](INFERENCE_PIPELINE.md#strictness-is-applied-on-read))
 - `presentation/` - styling, CSS injection, overlays
 - `video/`, `handlers/` - video; see [VIDEO_PROCESSING.md](VIDEO_PROCESSING.md)
 - `gif/` - animated GIFs; see [GIF_PROCESSING.md](GIF_PROCESSING.md)
