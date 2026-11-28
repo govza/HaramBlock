@@ -75,11 +75,11 @@ export interface IImagePrediction {
 
 export type ReportStatus = 'pending' | 'reported' | 'rejected';
 
-export type Provenance = 'own' | 'served';
+export type Provenance = 'local' | 'served';
 
 /**
  * What a cached image row or video sample bucket records for Cloud Predictions: whether this install
- * computed it (an Own Prediction) or received it (a Served Prediction), and its Report Status with
+ * computed it (a Local Prediction) or received it (a Served Prediction), and its Report Status with
  * the time it last changed in a way a report carries. No status means never reported: a served
  * record, one the eligibility filter rejected when it was written, or one carried over from schema v4.
  * The record's own `hostname` follows the last page the media was seen on, so a record that passed
@@ -252,7 +252,7 @@ export type SampleBucketKey = [
 /**
  * Up to five minutes of one video's lookahead samples from one versioned model on one Sample Lattice
  * version, stored as a single row; the lattice version is part of its key so a new lattice never
- * overwrites the old one's samples, and so is the provenance, so own and served buckets coexist. The
+ * overwrites the old one's samples, and so is the provenance, so local and served buckets coexist. The
  * sample format version (score floor, encoding) is not: a bucket in another format is unreadable and
  * the next write replaces it.
  */

@@ -67,7 +67,7 @@ const ownBucketKey = (identityKey: string, modelId: string, bucketStartUs: numbe
   identityKey,
   modelId,
   LATTICE_VERSION,
-  'own',
+  'local',
   bucketStartUs,
 ];
 
@@ -117,7 +117,7 @@ export class VideoPredictionRepository extends HostScopedCacheRepository<IVideoP
         bucket =>
           bucket.modelId === modelId &&
           bucket.latticeVersion === LATTICE_VERSION &&
-          bucket.provenance === 'own' &&
+          bucket.provenance === 'local' &&
           isCurrentFormat(bucket),
       )
       .toArray();
@@ -125,7 +125,7 @@ export class VideoPredictionRepository extends HostScopedCacheRepository<IVideoP
   }
 
   /**
-   * Merges locally inferred samples into the video's own buckets and counts them on its meta row.
+   * Merges locally inferred samples into the video's local buckets and counts them on its meta row.
    * A bucket whose samples changed becomes `pending` under the write's hostname when the write is
    * reportable and loses its Report Status when it is not; an unchanged bucket keeps both. Resolves
    * whether any bucket became `pending`.
@@ -171,7 +171,7 @@ export class VideoPredictionRepository extends HostScopedCacheRepository<IVideoP
           formatVersion: SAMPLE_FORMAT_VERSION,
           hostname: origin.hostname,
           samples: merged,
-          provenance: 'own',
+          provenance: 'local',
           ...reportState,
         });
       }

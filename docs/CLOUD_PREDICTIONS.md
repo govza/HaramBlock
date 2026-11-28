@@ -79,7 +79,7 @@ Incognito Tabs are not this filter's business: their media never reaches the cac
 Image rows (`imagePredictions`) and video sample buckets (`videoSampleBuckets`) carry
 `IReportTracking`:
 
-- `provenance: 'own' | 'served'` and `servedAt?`. Everything written today is `'own'`; served
+- `provenance: 'local' | 'served'` and `servedAt?`. Everything written today is `'local'`; served
   records arrive with the lookup release. Provenance is part of the video bucket key.
 - `reportStatus?: 'pending' | 'reported' | 'rejected'` and `reportChangedAt?`, the time the record
   last changed in a way a report carries. Both tables index `[reportStatus+reportChangedAt]`, the
@@ -104,7 +104,7 @@ No status means never reported. The rules, all applied where the row is written:
   it adds no samples. So a record that becomes `pending` in `storeOwn` also gets `reportHostname`,
   the page hostname that passed the filter, and keeps it for as long as it keeps its status. A
   report carries `reportHostname`, never `hostname`: a later private-host page is never sent.
-- **Migrated rows.** v4 image rows are kept as `'own'` with no status, so they are never reported,
+- **Migrated rows.** v4 image rows are kept as `'local'` with no status, so they are never reported,
   toggled or not: their `cacheControl` may be a synthesised value. v4 video buckets are dropped.
 
 Both cache services call the listener given to `setOnReportPending` whenever a record became

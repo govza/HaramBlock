@@ -53,11 +53,11 @@ const bucket = (provenance: Provenance) => ({
 describe('MediaCacheDatabase schema v5', () => {
   afterEach(() => Dexie.delete('MediaCacheDatabase'));
 
-  it('keeps v4 image rows as own predictions without a Report Status', async () => {
+  it('keeps v4 image rows as local predictions without a Report Status', async () => {
     await seedSchemaV4();
     const db = new MediaCacheDatabase();
     const row = await db.imagePredictions.get(SRC);
-    expect(row).toMatchObject({ src: SRC, hostname: 'example.com', provenance: 'own' });
+    expect(row).toMatchObject({ src: SRC, hostname: 'example.com', provenance: 'local' });
     expect(row).not.toHaveProperty('reportStatus');
     expect(row).not.toHaveProperty('reportChangedAt');
     db.close();
@@ -75,9 +75,9 @@ describe('MediaCacheDatabase schema v5', () => {
     db.close();
   });
 
-  it('holds an own and a served bucket for the same video, model, lattice and bucket start', async () => {
+  it('holds a local and a served bucket for the same video, model, lattice and bucket start', async () => {
     const db = new MediaCacheDatabase();
-    await db.videoSampleBuckets.bulkPut([bucket('own'), bucket('served')]);
+    await db.videoSampleBuckets.bulkPut([bucket('local'), bucket('served')]);
     expect(await db.videoSampleBuckets.count()).toBe(2);
     db.close();
   });
@@ -85,7 +85,7 @@ describe('MediaCacheDatabase schema v5', () => {
   it('finds pending rows of both tables by Report Status, oldest change first', async () => {
     const db = new MediaCacheDatabase();
     await db.videoSampleBuckets.bulkPut([
-      { ...bucket('own'), reportStatus: 'pending', reportChangedAt: 7 },
+      { ...bucket('local'), reportStatus: 'pending', reportChangedAt: 7 },
       { ...bucket('served') },
     ]);
     await db.imagePredictions.bulkPut([

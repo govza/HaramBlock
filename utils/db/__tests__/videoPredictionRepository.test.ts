@@ -145,17 +145,17 @@ describe('VideoPredictionRepository Report Status', () => {
     vi.useRealTimers();
   });
 
-  it('stores reportable own samples in a pending own bucket', async () => {
+  it('stores reportable local samples in a pending local bucket', async () => {
     await expect(storeOwn([sample(1_000_000)])).resolves.toBe(true);
     expect(await bucketsByStart()).toMatchObject([
-      { bucketStartUs: 0, provenance: 'own', reportStatus: 'pending', reportChangedAt: NOW },
+      { bucketStartUs: 0, provenance: 'local', reportStatus: 'pending', reportChangedAt: NOW },
     ]);
   });
 
   it('gives samples the eligibility filter rejected no Report Status', async () => {
     await expect(storeOwn([sample(1_000_000)], false)).resolves.toBe(false);
     const [bucket] = await bucketsByStart();
-    expect(bucket).toMatchObject({ provenance: 'own' });
+    expect(bucket).toMatchObject({ provenance: 'local' });
     expect(bucket).not.toHaveProperty('reportStatus');
     expect(bucket).not.toHaveProperty('reportChangedAt');
   });
@@ -221,7 +221,7 @@ describe('VideoPredictionRepository Report Status', () => {
     expect(await bucketsByStart()).toMatchObject([{ reportStatus: 'reported', reportChangedAt: 1 }]);
   });
 
-  it('counts and reads own samples only', async () => {
+  it('counts and reads local samples only', async () => {
     await mediaCacheDb.videoSampleBuckets.put({
       identityKey: VIDEO.key,
       modelId: MODEL.modelId,

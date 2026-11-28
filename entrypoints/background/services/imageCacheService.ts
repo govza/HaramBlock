@@ -49,7 +49,7 @@ export class ImageCacheService {
     try {
       await this.repository.storeOwn({
         ...prediction,
-        provenance: 'own',
+        provenance: 'local',
         ...(isReportable
           ? { reportStatus: 'pending', reportChangedAt: Date.now(), reportHostname: prediction.hostname }
           : {}),
