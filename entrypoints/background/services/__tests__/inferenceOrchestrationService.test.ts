@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { InferenceOrchestrationService } from '@/entrypoints/background/services/inferenceOrchestrationService';
-import { QueueService } from '@/entrypoints/background/services/queueService';
+import { InferenceRunner } from '@/entrypoints/background/services/inferenceRunner';
 import { detection, rawImagePrediction } from '@/utils/__tests__/imagePredictionFixtures';
 import { DEFAULT_HOST_SETTINGS } from '@/utils/constants/hostsettings';
 
@@ -46,17 +46,7 @@ const { processInferenceTask, gates } = vi.hoisted(() => {
 });
 
 vi.mock('@inference-runtime', () => ({ getCurrentModelId: () => 'test-model' }));
-vi.mock('@/utils/inference', () => ({
-  getBatchCap: () => 1,
-  getInferenceBackend: () => 'wasm',
-  processInferenceBatch: vi.fn(),
-  processInferenceTask,
-}));
-vi.mock('@/entrypoints/background/services/batchCollector', () => ({
-  BatchCollector: class {
-    submit = vi.fn();
-  },
-}));
+vi.mock('@/utils/inference', () => ({ getInferenceBackend: () => 'wasm' }));
 
 const cachedPredictionFor = vi.fn((_src: string, _reader: unknown) => Promise.resolve<IImagePrediction | null>(null));
 const recordInferredPrediction = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
@@ -65,8 +55,11 @@ const recordInferredPrediction = vi.fn((prediction: IRawImagePrediction, _reader
 const imagePredictionService = { cachedPredictionFor, recordInferredPrediction } as unknown as ImagePredictionService;
 
 function setup() {
-  const queue = new QueueService();
-  const service = new InferenceOrchestrationService(queue, imagePredictionService);
+  const inferenceRunner = new InferenceRunner(
+    tasks => Promise.all(tasks.map(async task => ({ result: await processInferenceTask(task) }))),
+    () => 1,
+  );
+  const service = new InferenceOrchestrationService(inferenceRunner, imagePredictionService);
   const results: ImageInferenceResult[] = [];
   service.setOnImagePredictionsCallback(batch => results.push(...batch));
   const schedule = (imageSrc: string, priority = 0, isIncognito = false) =>
@@ -78,7 +71,7 @@ function setup() {
       priority,
       isIncognito,
     });
-  return { service, queue, results, schedule };
+  return { service, results, schedule };
 }
 
 const statuses = (results: ImageInferenceResult[], src: string) =>

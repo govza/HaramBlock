@@ -24,8 +24,8 @@ import {
 } from '@/utils/modelSettings';
 import { ATTR, getLogger } from '@/utils/telemetry';
 
+import type { InferenceRunner } from '@/entrypoints/background/services/inferenceRunner';
 import type { ModelService } from '@/entrypoints/background/services/modelService';
-import type { QueueService } from '@/entrypoints/background/services/queueService';
 
 // Settled slow guard: once converged, only a sustained regression (two full windows over the
 // downgrade line, at least this far apart) re-opens evaluation.
@@ -45,7 +45,7 @@ export class AutoModelService {
 
   constructor(
     private modelService: ModelService,
-    private queueService: QueueService,
+    private inferenceRunner: InferenceRunner,
   ) {}
 
   /** Call after initializeInference resolves - models are discovered and the backend is known. */
@@ -67,7 +67,7 @@ export class AutoModelService {
         }
       }),
       onInferenceLatencySample(() => void this.evaluate()),
-      this.queueService.onIdle(() => void this.applyPendingSwitch()),
+      this.inferenceRunner.onAllTasksFinished(() => void this.applyPendingSwitch()),
     );
 
     if (this.autoEnabled) {
@@ -246,7 +246,7 @@ export class AutoModelService {
    *  applied immediately only on an idle queue and otherwise deferred to the next queue drain. */
   private requestSwitch(targetModelId: string, direction: string, reason: string): void {
     this.pendingSwitch = { targetModelId, direction, reason };
-    if (this.queueService.isIdle()) {
+    if (!this.inferenceRunner.hasUnfinishedTasks()) {
       void this.applyPendingSwitch();
     } else {
       log.info('automodel.switch_deferred', { direction, targetModelId, reason });
