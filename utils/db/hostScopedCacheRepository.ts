@@ -64,7 +64,11 @@ export abstract class HostScopedCacheRepository<
 
   async deleteExpired(): Promise<number> {
     if (isCacheDisabled) return 0;
-    return this.table.filter(record => !isValidPrediction(record)).delete();
+    return this.table.filter(record => !this.isLive(record)).delete();
+  }
+
+  protected isLive(record: T): boolean {
+    return isValidPrediction(record);
   }
 
   async clear(): Promise<void> {
