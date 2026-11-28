@@ -5,7 +5,7 @@ import { BackgroundRpc } from '@/utils/messaging/services/backgroundRpc';
 
 import type { HostSettingsService } from '@/entrypoints/background/services/hostSettingsService';
 import type { IconService } from '@/entrypoints/background/services/iconService';
-import type { ImageCacheService } from '@/entrypoints/background/services/imageCacheService';
+import type { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
 import type { InferenceOrchestrationService } from '@/entrypoints/background/services/inferenceOrchestrationService';
 import type { MediaFetchService } from '@/entrypoints/background/services/mediaFetchService';
 import type { ModelService } from '@/entrypoints/background/services/modelService';
@@ -26,7 +26,7 @@ export type { MessageMeta } from '@/utils/messaging/adapters/browserRuntimeAdapt
 export const [provideBackgroundRpc, injectBackgroundRpc] = defineProxy(
   (
     hostSettingsService: HostSettingsService,
-    imageCacheService: ImageCacheService,
+    imagePredictionService: ImagePredictionService,
     inferenceService: InferenceOrchestrationService,
     iconService: IconService,
     modelService: ModelService,
@@ -35,7 +35,7 @@ export const [provideBackgroundRpc, injectBackgroundRpc] = defineProxy(
   ) =>
     new BackgroundRpc(
       hostSettingsService,
-      imageCacheService,
+      imagePredictionService,
       inferenceService,
       iconService,
       modelService,

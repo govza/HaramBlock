@@ -3,7 +3,30 @@ import { mediaCacheDb } from '@/utils/db/db';
 import { HostScopedCacheRepository } from '@/utils/db/hostScopedCacheRepository';
 import { isValidPrediction } from '@/utils/db/predictionValidity';
 import { getEffectiveHostname } from '@/utils/hostnameUtil';
-import { type ForcedVisibility, type IStoredImagePrediction } from '@/utils/types';
+import {
+  type ForcedVisibility,
+  type IRawImagePrediction,
+  type IReportTracking,
+  type IStoredImagePrediction,
+} from '@/utils/types';
+
+export const IMAGE_PREDICTION_FORMAT_VERSION = 1;
+
+const isCurrentFormat = (record: IStoredImagePrediction): boolean =>
+  record.formatVersion === IMAGE_PREDICTION_FORMAT_VERSION;
+
+export const isLiveImagePrediction = (record: IStoredImagePrediction, now: number = Date.now()): boolean =>
+  isCurrentFormat(record) && isValidPrediction(record, now);
+
+export const toStoredImagePrediction = (
+  prediction: IRawImagePrediction,
+  tracking: IReportTracking,
+): IStoredImagePrediction => ({
+  ...prediction,
+  ...(prediction.scoreGrid && { predictions: [] }),
+  formatVersion: IMAGE_PREDICTION_FORMAT_VERSION,
+  ...tracking,
+});
 
 /**
  * Repository for managing image prediction cache records
@@ -21,12 +44,16 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
     if (isCacheDisabled) {
       return [];
     }
-    return this.where('src').equals(src).toArray();
+    return this.where('src').equals(src).and(isCurrentFormat).toArray();
   }
 
   async findValidBySrc(src: string): Promise<IStoredImagePrediction | undefined> {
     const [stored] = await this.findBySrc(src);
-    return stored && isValidPrediction(stored) ? stored : undefined;
+    return stored && this.isLive(stored) ? stored : undefined;
+  }
+
+  protected override isLive(record: IStoredImagePrediction): boolean {
+    return isLiveImagePrediction(record);
   }
 
   /**
@@ -48,7 +75,7 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
       return [];
     }
     const allRecords = await this.findByHostname(hostname);
-    return allRecords.filter(record => isValidPrediction(record));
+    return allRecords.filter(record => this.isLive(record));
   }
 
   /**
@@ -59,7 +86,7 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
       return [];
     }
     const allRecords = await this.findAll();
-    return allRecords.filter(record => isValidPrediction(record));
+    return allRecords.filter(record => this.isLive(record));
   }
 
   /**
@@ -97,12 +124,13 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
   }
 
   /**
-   * Writes the row of a locally inferred prediction, replacing whatever the src held.
+   * Writes the row of a prediction this install inferred, in the current storage format, replacing whatever the
+   * src held.
    */
-  async storeOwn(prediction: IStoredImagePrediction): Promise<void> {
+  async putInferredRow(prediction: IRawImagePrediction, tracking: IReportTracking): Promise<void> {
     if (isCacheDisabled) return;
     try {
-      await this.table.put(prediction);
+      await this.table.put(toStoredImagePrediction(prediction, tracking));
     } catch (error) {
       throw new Error('Failed to save prediction record', { cause: error });
     }

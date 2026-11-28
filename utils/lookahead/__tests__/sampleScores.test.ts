@@ -1,20 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import { detection } from '@/utils/__tests__/imagePredictionFixtures';
 import { isUnsafeAt, predictionsAt, rawScoresOf, suspicionThresholdOf } from '@/utils/lookahead/sampleScores';
 import { encodeScoreGrid } from '@/utils/scoreGrid';
 
 import type { InferredSample } from '@/utils/lookahead/ports';
-import type { IElementPrediction } from '@/utils/types';
 
 const INPUT = { width: 100, height: 100, maskTransform: { scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0 } };
-
-const detection = (probability: number): IElementPrediction => ({
-  classId: 1,
-  className: 'breast',
-  probability,
-  boundingBox: { x: 40, y: 40, width: 20, height: 20 },
-  masks: { width: 1, height: 1, startValue: 1, runs: [1] },
-});
 
 const detectionsSample = (...probabilities: number[]): InferredSample => ({
   scores: { kind: 'detections', detections: probabilities.map(detection) },

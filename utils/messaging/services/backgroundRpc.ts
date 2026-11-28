@@ -20,7 +20,7 @@ import {
 
 import type { HostSettingsService } from '@/entrypoints/background/services/hostSettingsService';
 import type { IconService } from '@/entrypoints/background/services/iconService';
-import type { ImageCacheService } from '@/entrypoints/background/services/imageCacheService';
+import type { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
 import type { InferenceOrchestrationService } from '@/entrypoints/background/services/inferenceOrchestrationService';
 import type { MediaFetchService } from '@/entrypoints/background/services/mediaFetchService';
 import type { ModelService } from '@/entrypoints/background/services/modelService';
@@ -32,23 +32,10 @@ import type { ModelPreference } from '@/utils/modelSettings';
 const BASE64_CHUNK_BYTES = 0x8000;
 const log = getLogger('backgroundRpc');
 
-type ImagePredictionCache = Pick<
-  ImageCacheService,
-  'getCachedPredictionsByHostname' | 'findValidBySrc' | 'storeOwn' | 'setForcedVisibility' | 'touch' | 'rehome'
->;
 type VideoPredictionCache = Pick<
   VideoPredictionCacheService,
   'getCached' | 'getForcedVisibility' | 'recordInferredSamples' | 'setForcedVisibility' | 'touch'
 >;
-
-const INCOGNITO_IMAGE_CACHE: ImagePredictionCache = {
-  getCachedPredictionsByHostname: () => Promise.resolve([]),
-  findValidBySrc: () => Promise.resolve(undefined),
-  storeOwn: () => Promise.resolve(),
-  setForcedVisibility: () => Promise.resolve(),
-  touch: () => {},
-  rehome: prediction => prediction,
-};
 
 const INCOGNITO_VIDEO_CACHE: VideoPredictionCache = {
   getCached: () => Promise.resolve(EMPTY_CACHED_VIDEO_PREDICTIONS),
@@ -136,7 +123,7 @@ export class BackgroundRpc {
 
   constructor(
     private hostSettingsService: HostSettingsService,
-    private imageCacheService: ImageCacheService,
+    private imagePredictionService: ImagePredictionService,
     private inferenceService: InferenceOrchestrationService,
     private iconService: IconService,
     private modelService: ModelService,
@@ -145,13 +132,9 @@ export class BackgroundRpc {
   ) {}
 
   /**
-   * The prediction caches the current caller may use: an Incognito Tab gets ones that hold nothing and store nothing.
-   * Reads the caller context, so call it before the first `await`.
+   * The video prediction cache the current caller may use: an Incognito Tab gets one that holds nothing and stores
+   * nothing. Reads the caller context, so call it before the first `await`.
    */
-  private imageCache(): ImagePredictionCache {
-    return isIncognitoCaller() ? INCOGNITO_IMAGE_CACHE : this.imageCacheService;
-  }
-
   private videoCache(): VideoPredictionCache {
     return isIncognitoCaller() ? INCOGNITO_VIDEO_CACHE : this.videoPredictionCacheService;
   }
@@ -164,7 +147,7 @@ export class BackgroundRpc {
 
   async getCachedPredictions(hostname: string): Promise<IImagePrediction[]> {
     try {
-      return await this.imageCache().getCachedPredictionsByHostname(hostname);
+      return await this.imagePredictionService.cachedPredictionsFor({ hostname, isIncognito: isIncognitoCaller() });
     } catch (error) {
       log.error('cache.read.failed', { [ATTR.hostname]: hostname, error });
       throw error;
@@ -173,9 +156,10 @@ export class BackgroundRpc {
 
   async getCachedImagePrediction(src: string, hostname: string): Promise<IImagePrediction | null> {
     try {
-      const cache = this.imageCache();
-      const stored = await cache.findValidBySrc(src);
-      return stored ? cache.rehome(stored, hostname) : null;
+      return await this.imagePredictionService.cachedPredictionFor(src, {
+        hostname,
+        isIncognito: isIncognitoCaller(),
+      });
     } catch (error) {
       log.error('cache.read.failed', { [ATTR.src]: src, error });
       throw error;
@@ -227,7 +211,9 @@ export class BackgroundRpc {
 
   async setImageForcedVisibility(src: string, forcedVisibility: ForcedVisibility): Promise<void> {
     try {
-      await this.imageCache().setForcedVisibility(src, forcedVisibility);
+      await this.imagePredictionService.setForcedVisibility(src, forcedVisibility, {
+        isIncognito: isIncognitoCaller(),
+      });
     } catch (error) {
       log.error('toggle.update.failed', { [ATTR.src]: src, error });
       throw error;

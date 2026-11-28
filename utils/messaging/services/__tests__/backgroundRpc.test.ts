@@ -144,9 +144,9 @@ describe('BackgroundRpc subscription reaping', () => {
 });
 
 describe('BackgroundRpc called from an incognito tab', () => {
-  const imageCacheService = {
-    getCachedPredictionsByHostname: vi.fn(),
-    findValidBySrc: vi.fn(),
+  const imagePredictionService = {
+    cachedPredictionsFor: vi.fn(() => Promise.resolve([])),
+    cachedPredictionFor: vi.fn(() => Promise.resolve(null)),
     setForcedVisibility: vi.fn(),
   };
   const videoPredictionCacheService = {
@@ -164,7 +164,7 @@ describe('BackgroundRpc called from an incognito tab', () => {
   beforeEach(() => {
     rpc = new BackgroundRpc(
       hostSettingsService as never,
-      imageCacheService as never,
+      imagePredictionService as never,
       inferenceService as never,
       undefined as never,
       undefined as never,
@@ -174,21 +174,29 @@ describe('BackgroundRpc called from an incognito tab', () => {
     setCallerContext({ tabId: 1, frameId: 0, incognito: true });
   });
 
-  it('reads nothing from the prediction caches', async () => {
-    expect(await rpc.getCachedPredictions('example.com')).toEqual([]);
-    expect(await rpc.getCachedImagePrediction('https://example.com/a.jpg', 'example.com')).toBeNull();
+  it('reads images as an incognito reader and nothing from the video cache', async () => {
+    const incognitoReader = { hostname: 'example.com', isIncognito: true };
+    await rpc.getCachedPredictions('example.com');
+    await rpc.getCachedImagePrediction('https://example.com/a.jpg', 'example.com');
+    expect(imagePredictionService.cachedPredictionsFor).toHaveBeenCalledWith(incognitoReader);
+    expect(imagePredictionService.cachedPredictionFor).toHaveBeenCalledWith(
+      'https://example.com/a.jpg',
+      incognitoReader,
+    );
     expect(await rpc.getCachedVideoPredictions(identity, { aspectRatio: null })).toEqual(
       EMPTY_CACHED_VIDEO_PREDICTIONS,
     );
     expect(await rpc.getVideoForcedVisibility(identity)).toBe('auto');
   });
 
-  it('writes nothing to the prediction caches', async () => {
+  it('toggles an image as an incognito reader and writes nothing to the video cache', async () => {
     await rpc.setImageForcedVisibility('https://example.com/a.jpg', 'visible');
     await rpc.setVideoForcedVisibility(identity, origin, 'visible');
     await rpc.publishVideoSamples(identity, origin, []);
 
-    expect(imageCacheService.setForcedVisibility).not.toHaveBeenCalled();
+    expect(imagePredictionService.setForcedVisibility).toHaveBeenCalledWith('https://example.com/a.jpg', 'visible', {
+      isIncognito: true,
+    });
     expect(videoPredictionCacheService.setForcedVisibility).not.toHaveBeenCalled();
     expect(videoPredictionCacheService.recordInferredSamples).not.toHaveBeenCalled();
   });
@@ -228,12 +236,52 @@ describe('BackgroundRpc called from an incognito tab', () => {
     ]);
   });
 
-  it('keeps serving the caches to a normal tab', async () => {
+  it('reads images as a normal reader for a normal tab', async () => {
     setCallerContext({ tabId: 2, frameId: 0, incognito: false });
-    imageCacheService.getCachedPredictionsByHostname.mockResolvedValue([]);
 
     await rpc.getCachedPredictions('example.com');
 
-    expect(imageCacheService.getCachedPredictionsByHostname).toHaveBeenCalledWith('example.com');
+    expect(imagePredictionService.cachedPredictionsFor).toHaveBeenLastCalledWith({
+      hostname: 'example.com',
+      isIncognito: false,
+    });
+  });
+});
+
+describe('BackgroundRpc cached image reads', () => {
+  const seenByReader = { src: 'https://example.com/a.jpg' };
+  const imagePredictionService = {
+    cachedPredictionsFor: vi.fn(() => Promise.resolve([seenByReader])),
+    cachedPredictionFor: vi.fn(() => Promise.resolve(seenByReader)),
+  };
+  let rpc: BackgroundRpc;
+
+  beforeEach(() => {
+    rpc = new BackgroundRpc(
+      undefined as never,
+      imagePredictionService as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+    );
+    setCallerContext({ tabId: 1, frameId: 0 });
+  });
+
+  it('answers a host with its cached predictions as that reader sees them', async () => {
+    await expect(rpc.getCachedPredictions('example.com')).resolves.toEqual([seenByReader]);
+    expect(imagePredictionService.cachedPredictionsFor).toHaveBeenCalledWith({
+      hostname: 'example.com',
+      isIncognito: false,
+    });
+  });
+
+  it('answers one image for the reading host, not the host it was cached under', async () => {
+    await expect(rpc.getCachedImagePrediction('https://example.com/a.jpg', 'reader.com')).resolves.toBe(seenByReader);
+    expect(imagePredictionService.cachedPredictionFor).toHaveBeenCalledWith('https://example.com/a.jpg', {
+      hostname: 'reader.com',
+      isIncognito: false,
+    });
   });
 });

@@ -2,7 +2,7 @@ import { edgeBoundingBoxCorrection } from '@/entrypoints/background/modelUtils/c
 import { predictionsFromScoreGrid } from '@/utils/scoreGrid';
 
 import type { InferredSample } from '@/utils/lookahead/ports';
-import type { IElementPrediction, IImagePrediction, IScoreGrid, RawSampleScores } from '@/utils/types';
+import type { IElementPrediction, IRawImagePrediction, IScoreGrid, RawSampleScores } from '@/utils/types';
 
 const SUSPICION_RATIO = 0.5;
 
@@ -18,7 +18,7 @@ export function rawScoresOf(prediction: {
 
 export const toInferredSample = (
   prediction: Pick<
-    IImagePrediction,
+    IRawImagePrediction,
     'predictions' | 'scoreGrid' | 'width' | 'height' | 'maskTransform' | 'topUnsafeScore'
   >,
 ): InferredSample => ({

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 
 import { CopyLogsButton } from '@/entrypoints/popup/components/footer/CopyLogsButton';
 import { useHostDataContext } from '@/entrypoints/popup/context/HostDataContext';
+import { imagePredictionsAtOwnerStrictness } from '@/utils/db/imagePredictionsAtOwnerStrictness';
 import { t } from '@/utils/i18n';
 import { type LatencySnapshot } from '@/utils/inference/shared/latencyTracker';
 import { backgroundRpc } from '@/utils/messaging/popup';
@@ -92,10 +93,10 @@ export const PerformanceStats = ({ isActive }: PerformanceStatsProps) => {
       }
 
       try {
-        const predictions = isGlobalMode
+        const records = isGlobalMode
           ? await imagePredictionRepository.findAllValid()
           : await imagePredictionRepository.findValidByHostname(currentHostname);
-        const calculatedStats = calculateStats(predictions);
+        const calculatedStats = calculateStats(await imagePredictionsAtOwnerStrictness(records));
         setStats(calculatedStats);
       } catch {
         setStats(null);
