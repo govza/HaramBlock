@@ -63,8 +63,9 @@ short leak when content turns unsafe. _Avoid_: realtime mode, overlay mode, fall
 extrapolated playhead, from the last clean sample before an unsafe span (at most 500 ms before it)
 to the span's end. _Avoid_: DVR, canvas player. See [VIDEO_PROCESSING.md](docs/VIDEO_PROCESSING.md)
 
-**Safe / Unsafe image**: An image without / with predictions. Unsafe images are masked when Forced
-Visibility is `'auto'`. _Avoid_: clean image, flagged image. See
+**Safe / Unsafe image**: An image with no / some detections at its Reader's Strictness, so the same
+image can be safe on one host and unsafe on another. Unsafe images are masked when Forced Visibility
+is `'auto'`. _Avoid_: clean image, flagged image. See
 [MEDIA_PROCESSING.md](docs/MEDIA_PROCESSING.md)
 
 **Incognito Tab**: A tab in a private window (Chrome incognito, Firefox private browsing). Its media
@@ -72,6 +73,27 @@ is never written to or read from the prediction caches, and its host settings li
 `storage.session`. The background never runs in incognito context, so it decides by the caller's
 tab. Code spells it `incognito` / `isIncognito`, after the browser API. _Avoid_: private tab,
 private caller, private window (in identifiers)
+
+### Predictions and strictness
+
+Defined in full in
+[INFERENCE_PIPELINE.md](docs/INFERENCE_PIPELINE.md#strictness-is-applied-on-read).
+
+**Strictness**: A host's setting for how readily content counts as unsafe: the stricter the host,
+the lower the score a detection needs to be kept. _Avoid_: sensitivity, threshold (that is the score
+it maps to)
+
+**Reader**: The page a prediction is answered for: its host, whose Strictness applies, and whether
+it is an Incognito Tab. _Avoid_: caller, consumer, owner (the host a cached image is filed under,
+which need not be the one reading it)
+
+**Score Floor**: The lowest score a detection can have and still be kept at all, the same for every
+host. _Avoid_: minimum threshold, floor threshold
+
+**Raw Prediction**: A Prediction before any Reader's Strictness is applied: every detection above
+the Score Floor, or a semantic model's whole score grid. The only form a prediction is cached in; it
+becomes what a Reader sees once thresholded at their Strictness. _Avoid_: unfiltered prediction,
+floor prediction, stored prediction
 
 ### Cloud Predictions
 
