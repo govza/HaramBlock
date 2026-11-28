@@ -14,7 +14,7 @@ import {
   VideoPredictionCacheService,
   MediaFetchService,
   ModelService,
-  QueueService,
+  InferenceRunner,
   InferenceOrchestrationService,
   IconService,
 } from '@/entrypoints/background/services';
@@ -27,7 +27,7 @@ import {
 import { AutoModelService } from '@/entrypoints/background/services/autoModelService';
 import { FirefoxLookaheadHostService } from '@/entrypoints/background/services/firefoxLookaheadHostService';
 import { resolveVideoCapability } from '@/utils/capabilities/videoCapability';
-import { getInferenceBackend, initializeInference } from '@/utils/inference';
+import { getBatchCap, getInferenceBackend, initializeInference, processInferenceBatch } from '@/utils/inference';
 import { CompositeProvideAdapter, provideBackgroundRpc } from '@/utils/messaging';
 import { getModelSettings, setModelSettings, updateAutoModelState, type ModelSettings } from '@/utils/modelSettings';
 import { ATTR, getLogger, setCommonAttributes } from '@/utils/telemetry';
@@ -71,10 +71,10 @@ export default defineBackground({
     const imagePredictionService = new ImagePredictionService(hostSettingsService);
     const iconService = new IconService();
     const modelService = new ModelService();
-    const queueService = new QueueService();
+    const inferenceRunner = new InferenceRunner(processInferenceBatch, getBatchCap);
 
     const videoPredictionCacheService = new VideoPredictionCacheService();
-    const inferenceService = new InferenceOrchestrationService(queueService, imagePredictionService);
+    const inferenceService = new InferenceOrchestrationService(inferenceRunner, imagePredictionService);
     const mediaFetchService = new MediaFetchService();
     new FirefoxLookaheadHostService(inferenceService, hostSettingsService, videoPredictionCacheService).listen();
 
@@ -113,11 +113,8 @@ export default defineBackground({
       backgroundRpc.emitGifFramePredictions(results, hostname);
     });
 
-    // Re-size queue concurrency to the new model's batch cap on every switch.
-    modelService.setOnModelSwitch(() => inferenceService.refreshConcurrency());
-
     // Latency-driven auto model switching (initialized after inference below).
-    const autoModelService = new AutoModelService(modelService, queueService);
+    const autoModelService = new AutoModelService(modelService, inferenceRunner);
 
     // Initialize all event listeners
     contextMenuListener.initialize((src, forcedVisibility) => {
@@ -159,8 +156,6 @@ export default defineBackground({
         await initializeInference();
       }
 
-      // Backend and model are resolved now: size concurrency to the active model's batch cap.
-      inferenceService.refreshConcurrency();
       setCommonAttributes({ [ATTR.backend]: getInferenceBackend() });
 
       await autoModelService.initialize();

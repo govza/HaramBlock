@@ -5,6 +5,6 @@ export { HostSettingsService } from '@/entrypoints/background/services/hostSetti
 export { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
 export { MediaFetchService } from '@/entrypoints/background/services/mediaFetchService';
 export { ModelService } from '@/entrypoints/background/services/modelService';
-export { QueueService } from '@/entrypoints/background/services/queueService';
+export { InferenceRunner } from '@/entrypoints/background/services/inferenceRunner';
 export { VideoPredictionCacheService } from '@/entrypoints/background/services/videoPredictionCacheService';
 export { InferenceOrchestrationService } from '@/entrypoints/background/services/inferenceOrchestrationService';

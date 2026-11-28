@@ -2,8 +2,7 @@ import { SpanStatusCode, type Context, type Counter, type Histogram, type Span }
 
 import { getCurrentModelId } from '@inference-runtime';
 
-import { BatchCollector } from '@/entrypoints/background/services/batchCollector';
-import { getBatchCap, getInferenceBackend, processInferenceBatch, processInferenceTask } from '@/utils/inference';
+import { getInferenceBackend } from '@/utils/inference';
 import {
   ATTR,
   extractTraceparent,
@@ -17,7 +16,7 @@ import { METRIC } from '@/utils/telemetry/metrics';
 import { SPAN } from '@/utils/telemetry/roundtrip';
 
 import type { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
-import type { QueueService } from '@/entrypoints/background/services/queueService';
+import type { InferenceRunner } from '@/entrypoints/background/services/inferenceRunner';
 import type {
   FrameInferenceResult,
   GifFrameInferenceResult,
@@ -72,6 +71,8 @@ export type ScheduleArgs = {
 };
 
 type TaskAttributes = ReturnType<typeof taskAttributes>;
+
+type StartedRun = { span: Span; startedAt: number };
 
 type ImageTaskKey = string & { readonly __brand: 'ImageTaskKey' };
 
@@ -153,18 +154,10 @@ export class InferenceOrchestrationService {
   private queueWaitSpans = new WeakMap<IInferenceTask, Span>();
   private readonly resultHandlers = new WeakMap<IInferenceTask, (result: IRawImagePrediction | Error) => void>();
 
-  // Batches concurrent queue tasks into one session.run for dynamic-batch models.
-  private batchCollector = new BatchCollector<IInferenceTask, IRawImagePrediction>(
-    tasks => processInferenceBatch(tasks),
-    { getCap: getBatchCap, getPriority: task => task.priority },
-  );
-
   constructor(
-    private queueService: QueueService,
+    private inferenceRunner: InferenceRunner,
     private imagePredictionService: ImagePredictionService,
-  ) {
-    this.setupEventHandlers();
-  }
+  ) {}
 
   setOnImagePredictionsCallback(callback: OnImagePredictionsCallback): void {
     this.onImagePredictionsCallback = callback;
@@ -176,13 +169,6 @@ export class InferenceOrchestrationService {
 
   setOnGifFramePredictionsCallback(callback: OnGifFramePredictionsCallback): void {
     this.onGifFramePredictionsCallback = callback;
-  }
-
-  // Match queue concurrency to the active model's batch cap (1 when batching is off). Admitting more
-  // than one batch lets low-priority tasks form a second collector batch ahead of a later active-tab
-  // task that p-queue has not admitted yet. Call after init and on every model switch.
-  refreshConcurrency(): void {
-    this.queueService.setConcurrency(getBatchCap());
   }
 
   async scheduleInferenceTask(args: ScheduleArgs): Promise<void> {
@@ -297,18 +283,7 @@ export class InferenceOrchestrationService {
     );
     const inFlightKey = mediaMetadata.kind === 'image' ? imageTaskKey(hostname, imageSrc) : undefined;
     if (inFlightKey) this.inFlightImages.set(inFlightKey, { task, started: false });
-    this.queueService.enqueue(task, controller?.signal, inFlightKey).catch(error => {
-      if (inFlightKey) this.inFlightImages.delete(inFlightKey);
-      this.untrackLookaheadFrame(task);
-      if (controller?.signal.aborted) {
-        this.endQueueWait(task, 'aborted');
-        this.rejectAborted(task);
-        return;
-      }
-      this.endQueueWait(task, 'error');
-      log.error('inference.enqueue.failed', { ...attributes, error }, traceContext);
-      this.sendErrorToContent(task, error);
-    });
+    void this.runTask(task, controller?.signal);
   }
 
   private joinInFlightImage(args: ScheduleArgs, attributes: TaskAttributes, traceContext?: Context): boolean {
@@ -317,8 +292,7 @@ export class InferenceOrchestrationService {
     if (!inFlight) return false;
     if (args.input.kind === 'bitmap') args.input.bitmap.close();
     if (args.priority > inFlight.task.priority) {
-      inFlight.task.priority = args.priority;
-      this.queueService.raisePriority(key, args.priority);
+      this.inferenceRunner.raiseTaskPriority(inFlight.task, args.priority);
     }
     if (inFlight.started) this.notifyImageInferenceStarted(inFlight.task);
     log.debug('inference.image.joined', { ...attributes, [ATTR.priority]: args.priority }, traceContext);
@@ -339,39 +313,72 @@ export class InferenceOrchestrationService {
     span.end();
   }
 
-  private setupEventHandlers(): void {
-    this.queueService.setTaskProcessingHandler(async (task: IInferenceTask) => {
-      this.markPlaybackFrameStarted(task);
-      this.endQueueWait(task, 'started');
-      this.notifyImageInferenceStarted(task);
-      const attributes = taskAttributes(task);
-      const runSpan = tracer.startSpan(SPAN.run, { attributes }, task.traceContext);
-      const runStartedAt = Date.now();
-      try {
-        // Dynamic-batch models go through the collector (batched session.run); static models keep the
-        // direct path so their decode/preprocess still overlaps the run via queue concurrency.
-        const imagePrediction =
-          getBatchCap() > 1 ? await this.batchCollector.submit(task) : await processInferenceTask(task);
-        this.recordRun(runSpan, task, imagePrediction, runStartedAt);
-        await this.handleSuccess(task, imagePrediction);
-      } catch (error) {
-        runSpan.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : undefined });
-        runSpan.setAttributes({ ...modelAttributes(), [ATTR.status]: 'error' });
-        runSpan.end();
-        getInstruments().runDurationMs.record(Date.now() - runStartedAt, {
-          [ATTR.mediaKind]: attributes[ATTR.mediaKind],
-          [ATTR.status]: 'error',
-        });
-        getInstruments().requestCounter.add(1, {
-          [ATTR.mediaKind]: attributes[ATTR.mediaKind],
-          [ATTR.status]: 'error',
-        });
-        log.error('inference.run.failed', { ...attributes, error }, task.traceContext);
-        this.sendErrorToContent(task, error);
-      } finally {
-        this.releaseInFlightImage(task);
+  private async runTask(task: IInferenceTask, abortSignal?: AbortSignal): Promise<void> {
+    const attributes = taskAttributes(task);
+    const progress: { run?: StartedRun } = {};
+    try {
+      const imagePrediction = await this.inferenceRunner.runInferenceTask(task, {
+        abortSignal,
+        onTaskStarted: () => {
+          progress.run = this.beginRun(task, attributes);
+        },
+      });
+      if (progress.run) this.recordRun(progress.run.span, task, imagePrediction, progress.run.startedAt);
+      await this.handleSuccess(task, imagePrediction);
+    } catch (error) {
+      if (progress.run) {
+        this.failRun(progress.run, task, attributes, error);
+      } else {
+        this.failBeforeStart(task, attributes, abortSignal, error);
       }
+    } finally {
+      this.releaseInFlightImage(task);
+    }
+  }
+
+  private beginRun(task: IInferenceTask, attributes: TaskAttributes): StartedRun {
+    this.markPlaybackFrameStarted(task);
+    this.endQueueWait(task, 'started');
+    this.notifyImageInferenceStarted(task);
+    return { span: tracer.startSpan(SPAN.run, { attributes }, task.traceContext), startedAt: Date.now() };
+  }
+
+  private failRun(
+    { span, startedAt }: StartedRun,
+    task: IInferenceTask,
+    attributes: TaskAttributes,
+    error: unknown,
+  ): void {
+    span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : undefined });
+    span.setAttributes({ ...modelAttributes(), [ATTR.status]: 'error' });
+    span.end();
+    getInstruments().runDurationMs.record(Date.now() - startedAt, {
+      [ATTR.mediaKind]: attributes[ATTR.mediaKind],
+      [ATTR.status]: 'error',
     });
+    getInstruments().requestCounter.add(1, {
+      [ATTR.mediaKind]: attributes[ATTR.mediaKind],
+      [ATTR.status]: 'error',
+    });
+    log.error('inference.run.failed', { ...attributes, error }, task.traceContext);
+    this.sendErrorToContent(task, error);
+  }
+
+  private failBeforeStart(
+    task: IInferenceTask,
+    attributes: TaskAttributes,
+    abortSignal: AbortSignal | undefined,
+    error: unknown,
+  ): void {
+    this.untrackLookaheadFrame(task);
+    if (abortSignal?.aborted) {
+      this.endQueueWait(task, 'aborted');
+      this.rejectAborted(task);
+      return;
+    }
+    this.endQueueWait(task, 'error');
+    log.error('inference.enqueue.failed', { ...attributes, error }, task.traceContext);
+    this.sendErrorToContent(task, error);
   }
 
   private recordRun(runSpan: Span, task: IInferenceTask, prediction: IRawImagePrediction, runStartedAt: number): void {

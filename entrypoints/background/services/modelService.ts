@@ -4,12 +4,6 @@ import { getLatencySnapshot, type LatencySnapshot } from '@/utils/inference/shar
 import { getModelSettings, setModelSettings, type ModelPreference } from '@/utils/modelSettings';
 
 export class ModelService {
-  private onModelSwitch?: () => void;
-
-  setOnModelSwitch(callback: () => void): void {
-    this.onModelSwitch = callback;
-  }
-
   async getAvailableModels(timeoutMs = 2000, pollMs = 100): Promise<{ id: string; name: string; inputSize: number }[]> {
     const start = Date.now();
 
@@ -59,7 +53,6 @@ export class ModelService {
 
   async switchModel(modelId: string): Promise<void> {
     await switchModel(modelId);
-    this.onModelSwitch?.();
   }
 
   async setModelPreference(preference: ModelPreference): Promise<void> {
