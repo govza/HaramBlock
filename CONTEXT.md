@@ -95,6 +95,10 @@ the Score Floor, or a semantic model's whole score grid. The only form a predict
 becomes what a Reader sees once thresholded at their Strictness. _Avoid_: unfiltered prediction,
 floor prediction, stored prediction
 
+**Inference Runner**: The one place inference tasks wait and run. It decides which task runs next
+and which tasks share one model run, and hands back each task's Raw Prediction. _Avoid_: queue,
+scheduler, pipeline (that is the content-script side)
+
 ### Cloud Predictions
 
 Defined in full in [CLOUD_PREDICTIONS.md](docs/CLOUD_PREDICTIONS.md).
