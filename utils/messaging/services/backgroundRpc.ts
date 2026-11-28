@@ -38,7 +38,7 @@ type ImagePredictionCache = Pick<
 >;
 type VideoPredictionCache = Pick<
   VideoPredictionCacheService,
-  'getCached' | 'getForcedVisibility' | 'storeOwn' | 'setForcedVisibility' | 'touch'
+  'getCached' | 'getForcedVisibility' | 'recordInferredSamples' | 'setForcedVisibility' | 'touch'
 >;
 
 const INCOGNITO_IMAGE_CACHE: ImagePredictionCache = {
@@ -53,7 +53,7 @@ const INCOGNITO_IMAGE_CACHE: ImagePredictionCache = {
 const INCOGNITO_VIDEO_CACHE: VideoPredictionCache = {
   getCached: () => Promise.resolve(EMPTY_CACHED_VIDEO_PREDICTIONS),
   getForcedVisibility: () => Promise.resolve('auto'),
-  storeOwn: () => {},
+  recordInferredSamples: () => {},
   setForcedVisibility: () => Promise.resolve(),
   touch: () => {},
 };
@@ -208,7 +208,7 @@ export class BackgroundRpc {
     origin: IVideoCacheOrigin,
     samples: IStoredVideoSample[],
   ): Promise<void> {
-    this.videoCache().storeOwn(identity, origin, samples);
+    this.videoCache().recordInferredSamples(identity, origin, samples);
     return Promise.resolve();
   }
 

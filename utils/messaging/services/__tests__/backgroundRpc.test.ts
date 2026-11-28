@@ -152,7 +152,7 @@ describe('BackgroundRpc called from an incognito tab', () => {
   const videoPredictionCacheService = {
     getCached: vi.fn(),
     getForcedVisibility: vi.fn(),
-    storeOwn: vi.fn(),
+    recordInferredSamples: vi.fn(),
     setForcedVisibility: vi.fn(),
   };
   const inferenceService = { scheduleInferenceTask: vi.fn() };
@@ -190,7 +190,7 @@ describe('BackgroundRpc called from an incognito tab', () => {
 
     expect(imageCacheService.setForcedVisibility).not.toHaveBeenCalled();
     expect(videoPredictionCacheService.setForcedVisibility).not.toHaveBeenCalled();
-    expect(videoPredictionCacheService.storeOwn).not.toHaveBeenCalled();
+    expect(videoPredictionCacheService.recordInferredSamples).not.toHaveBeenCalled();
   });
 
   it('schedules an image so that its verdict stays out of the image cache', async () => {

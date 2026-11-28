@@ -131,8 +131,8 @@ describe('VideoPredictionRepository Report Status', () => {
   const markAllReported = () =>
     mediaCacheDb.videoSampleBuckets.toCollection().modify({ reportStatus: 'reported', reportChangedAt: 1 });
 
-  const storeOwn = (samples: IStoredVideoSample[], isReportable = true) =>
-    repository.storeOwn(VIDEO, MODEL, ORIGIN, samples, isReportable);
+  const putSamples = (samples: IStoredVideoSample[], isReportable = true) =>
+    repository.putInferredSamples(VIDEO, MODEL, ORIGIN, samples, isReportable);
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -146,14 +146,14 @@ describe('VideoPredictionRepository Report Status', () => {
   });
 
   it('stores reportable local samples in a pending local bucket', async () => {
-    await expect(storeOwn([sample(1_000_000)])).resolves.toBe(true);
+    await expect(putSamples([sample(1_000_000)])).resolves.toBe(true);
     expect(await bucketsByStart()).toMatchObject([
       { bucketStartUs: 0, provenance: 'local', reportStatus: 'pending', reportChangedAt: NOW },
     ]);
   });
 
   it('gives samples the eligibility filter rejected no Report Status', async () => {
-    await expect(storeOwn([sample(1_000_000)], false)).resolves.toBe(false);
+    await expect(putSamples([sample(1_000_000)], false)).resolves.toBe(false);
     const [bucket] = await bucketsByStart();
     expect(bucket).toMatchObject({ provenance: 'local' });
     expect(bucket).not.toHaveProperty('reportStatus');
@@ -161,16 +161,16 @@ describe('VideoPredictionRepository Report Status', () => {
   });
 
   it('keeps a reported bucket reported when a write adds nothing to it', async () => {
-    await storeOwn([sample(1_000_000)]);
+    await putSamples([sample(1_000_000)]);
     await markAllReported();
-    await expect(storeOwn([sample(1_000_000)])).resolves.toBe(false);
+    await expect(putSamples([sample(1_000_000)])).resolves.toBe(false);
     expect(await bucketsByStart()).toMatchObject([{ reportStatus: 'reported', reportChangedAt: 1 }]);
   });
 
   it('keeps the hostname a pending bucket is reported under when the video replays on another host', async () => {
-    await storeOwn([sample(1_000_000)]);
+    await putSamples([sample(1_000_000)]);
     const replayOrigin = { ...ORIGIN, hostname: 'wiki.corp.internal' };
-    await repository.storeOwn(VIDEO, MODEL, replayOrigin, [sample(1_000_000)], false);
+    await repository.putInferredSamples(VIDEO, MODEL, replayOrigin, [sample(1_000_000)], false);
     await repository.setForcedVisibility(VIDEO, replayOrigin, 'blocked');
     expect(await bucketsByStart()).toMatchObject([
       { hostname: 'wiki.corp.internal', reportHostname: 'example.com', reportStatus: 'pending' },
@@ -178,9 +178,9 @@ describe('VideoPredictionRepository Report Status', () => {
   });
 
   it('marks only the bucket that gained samples pending again', async () => {
-    await storeOwn([sample(1_000_000), sample(SECOND_BUCKET_US)]);
+    await putSamples([sample(1_000_000), sample(SECOND_BUCKET_US)]);
     await markAllReported();
-    await expect(storeOwn([sample(SECOND_BUCKET_US + 1_000_000)])).resolves.toBe(true);
+    await expect(putSamples([sample(SECOND_BUCKET_US + 1_000_000)])).resolves.toBe(true);
     expect(await bucketsByStart()).toMatchObject([
       { bucketStartUs: 0, reportStatus: 'reported' },
       { bucketStartUs: 5 * MINUTE_US, reportStatus: 'pending', reportChangedAt: NOW },
@@ -188,7 +188,7 @@ describe('VideoPredictionRepository Report Status', () => {
   });
 
   it("marks only the video's earliest bucket pending when its Forced Visibility flips", async () => {
-    await storeOwn([sample(1_000_000), sample(SECOND_BUCKET_US)]);
+    await putSamples([sample(1_000_000), sample(SECOND_BUCKET_US)]);
     await markAllReported();
     await expect(repository.setForcedVisibility(VIDEO, ORIGIN, 'blocked')).resolves.toBe(true);
     expect(await bucketsByStart()).toMatchObject([
@@ -198,8 +198,8 @@ describe('VideoPredictionRepository Report Status', () => {
   });
 
   it('skips buckets without a Report Status when a Forced Visibility flip picks the earliest', async () => {
-    await storeOwn([sample(1_000_000)], false);
-    await storeOwn([sample(SECOND_BUCKET_US)]);
+    await putSamples([sample(1_000_000)], false);
+    await putSamples([sample(SECOND_BUCKET_US)]);
     vi.setSystemTime(NOW + 1000);
     await repository.setForcedVisibility(VIDEO, ORIGIN, 'blocked');
     const [earliest, later] = await bucketsByStart();
@@ -214,7 +214,7 @@ describe('VideoPredictionRepository Report Status', () => {
   });
 
   it('does not re-report a toggle that changes nothing, or an access-time touch', async () => {
-    await storeOwn([sample(1_000_000)]);
+    await putSamples([sample(1_000_000)]);
     await markAllReported();
     await expect(repository.setForcedVisibility(VIDEO, ORIGIN, 'auto')).resolves.toBe(false);
     await repository.touch(VIDEO.key);
@@ -233,7 +233,7 @@ describe('VideoPredictionRepository Report Status', () => {
       provenance: 'served',
       servedAt: NOW,
     });
-    await storeOwn([sample(1_000_000), sample(1_500_000)]);
+    await putSamples([sample(1_000_000), sample(1_500_000)]);
     expect((await mediaCacheDb.videos.get(VIDEO.key))?.sampleCounts).toEqual({ [MODEL.modelId]: 2 });
     const read = await repository.readSamples(VIDEO.key, MODEL.modelId);
     expect(read.map(stored => stored.pointUs)).toEqual([1_000_000, 1_500_000]);
