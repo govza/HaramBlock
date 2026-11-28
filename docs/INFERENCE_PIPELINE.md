@@ -15,7 +15,8 @@ Background stages (per image):
 1. **Cache check** - `InferenceOrchestrationService.scheduleInferenceTask` looks up cached
    predictions by `src` (IndexedDB). Hit -> return immediately (at the reader's strictness, see
    below), no inference.
-2. **Enqueue** - miss -> a task enters `QueueService` with a priority (active tab first).
+2. **Run** - miss -> the task is handed to `InferenceRunner` with a priority (active tab first),
+   which resolves with its raw prediction.
 3. **Decode** - `prepareImage` turns the transferable `ImageBitmap` / blob / URL into a bitmap.
 4. **Preprocess** - `preprocessImage` letterboxes to the model size and fills an NCHW float32
    tensor.
@@ -121,10 +122,14 @@ work and group images into one run - they never start two runs at once.
 
 ## Queue and concurrency
 
-`QueueService` (p-queue, `entrypoints/background/services/queueService.ts`) holds pending tasks,
-dequeued by **priority** (active tab first). Concurrency is **8**: enough in-flight tasks for
-decode/preprocess/postprocess of several images to overlap the single GPU run, and enough for the
-batch collector to fill a batch.
+`InferenceRunner` (`entrypoints/background/services/inferenceRunner.ts`) takes a task and resolves
+with its raw prediction. Inside, a p-queue holds pending tasks, dequeued by **priority** (active tab
+first), and every admitted task goes through the batch collector. Concurrency equals the active
+model's **batch cap** (1 for static models and on WASM): enough admitted tasks to fill one batch,
+and no more, so low-priority tasks cannot form a second batch ahead of an active-tab task still in
+the queue. The runner reads the cap again each time it admits a task, so a model switch needs no
+notice. `AutoModelService` asks it whether tasks are unfinished and defers a switch until they are
+all done.
 
 ## Adaptive batching
 
@@ -249,7 +254,7 @@ isolation; use the popup stats (below) for end-to-end. Key findings: concurrent 
 | Concern                           | File                                                               |
 | --------------------------------- | ------------------------------------------------------------------ |
 | Orchestration, cache, emit        | `entrypoints/background/services/inferenceOrchestrationService.ts` |
-| Queue (priority, concurrency)     | `entrypoints/background/services/queueService.ts`                  |
+| Queue (priority, concurrency)     | `entrypoints/background/services/inferenceRunner.ts`               |
 | Batch collector                   | `entrypoints/background/services/batchCollector.ts`                |
 | Model load, run mutex, backend    | `utils/inference/runtimes/onnx/modelLoader.ts`                     |
 | Decode / preprocess / run / slice | `utils/inference/runtimes/onnx/prediction.ts`                      |
