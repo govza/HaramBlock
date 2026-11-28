@@ -49,14 +49,14 @@ describe('ImageCacheService', () => {
     vi.useRealTimers();
   });
 
-  it('stores an eligible own prediction as inferred, waiting to be reported', async () => {
+  it('stores an eligible local prediction as inferred, waiting to be reported', async () => {
     const onReportPending = vi.fn();
     const service = new ImageCacheService();
     service.setOnReportPending(onReportPending);
     await service.storeOwn(STORED);
     expect(repository.storeOwn).toHaveBeenCalledWith({
       ...STORED,
-      provenance: 'own',
+      provenance: 'local',
       reportStatus: 'pending',
       reportChangedAt: NOW,
       reportHostname: 'example.com',
@@ -70,12 +70,12 @@ describe('ImageCacheService', () => {
     ['an image the site marked private', { cacheMetadata: { ...STORED.cacheMetadata, cacheControl: 'private' } }],
     ['a GIF', { cacheMetadata: { ...STORED.cacheMetadata, contentType: 'image/gif' } }],
     ['a prediction of an unknown model', { modelId: 'unknown' }],
-  ])('stores %s as own with no Report Status', async (_rule, overrides) => {
+  ])('stores %s as local with no Report Status', async (_rule, overrides) => {
     const onReportPending = vi.fn();
     const service = new ImageCacheService();
     service.setOnReportPending(onReportPending);
     await service.storeOwn({ ...STORED, ...overrides });
-    expect(repository.storeOwn).toHaveBeenCalledWith({ ...STORED, ...overrides, provenance: 'own' });
+    expect(repository.storeOwn).toHaveBeenCalledWith({ ...STORED, ...overrides, provenance: 'local' });
     expect(onReportPending).not.toHaveBeenCalled();
   });
 

@@ -8,7 +8,7 @@ import type {
 export type CloudMedia = { url: string } | { key: string };
 
 /**
- * One Own Prediction of an image as it is reported: the cached record, which already names the
+ * One Local Prediction of an image as it is reported: the cached record, which already names the
  * media URL, the page's hostname and the Forced Visibility, with its model's compatibility key.
  */
 export interface ICloudImageReport {

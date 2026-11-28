@@ -147,7 +147,7 @@ describe('InferenceOrchestrationService incognito tabs', () => {
 });
 
 describe('InferenceOrchestrationService image cache writes', () => {
-  it('stores a finished inference as an own prediction under the model that made it', async () => {
+  it('stores a finished inference as a local prediction under the model that made it', async () => {
     storeOwn.mockClear();
     const { results, schedule } = setup();
     await schedule('fresh');
@@ -157,7 +157,7 @@ describe('InferenceOrchestrationService image cache writes', () => {
     expect(storeOwn).toHaveBeenCalledWith(expect.objectContaining({ src: 'fresh', modelId: 'test-model' }));
   });
 
-  it('answers a cached image by rehoming its row, without storing it as an own prediction', async () => {
+  it('answers a cached image by rehoming its row, without storing it as a local prediction', async () => {
     storeOwn.mockClear();
     const cached = { src: 'cached', hostname: 'first.example', predictions: [] } as unknown as IImagePrediction;
     getCachedPredictionsBySrc.mockResolvedValueOnce([cached]);

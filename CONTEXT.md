@@ -73,6 +73,27 @@ is never written to or read from the prediction caches, and its host settings li
 tab. Code spells it `incognito` / `isIncognito`, after the browser API. _Avoid_: private tab,
 private caller, private window (in identifiers)
 
+### Cloud Predictions
+
+Defined in full in [CLOUD_PREDICTIONS.md](docs/CLOUD_PREDICTIONS.md).
+
+**Cloud Predictions**: The opt-in feature that shares predictions between installs through the
+Shared Prediction Cache. The name of the feature only, never of one prediction. _Avoid_: cloud
+prediction (singular), cloud cache
+
+**Shared Prediction Cache**: The server-side pool of predictions that installs report to and look up
+from. _Avoid_: cloud cache, server cache
+
+**Local Prediction**: A cached prediction this install inferred itself. _Avoid_: own prediction,
+cloud prediction
+
+**Served Prediction**: A cached prediction this install received from the Shared Prediction Cache
+instead of inferring it. _Avoid_: cloud prediction, downloaded prediction
+
+**Report Status**: Where a Local Prediction stands on its way to the Shared Prediction Cache:
+waiting to be reported, reported or rejected. A prediction without one is never reported. _Avoid_:
+sync state, upload state
+
 ### Video media
 
 **MSE Source**: A video whose page player downloads the media itself and feeds it piece by piece

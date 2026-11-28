@@ -22,7 +22,7 @@ const row = (reportStatus?: ReportStatus): IStoredImagePrediction => ({
   maskTransform: { scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0 },
   processingTime: { fetchTime: 0, decodeTime: 0, queueTime: 0, inferenceTime: 0, e2eTime: 0, backend: 'wasm' },
   forcedVisibility: 'auto',
-  provenance: 'own',
+  provenance: 'local',
   ...(reportStatus ? { reportStatus, reportChangedAt: REPORTED_AT } : {}),
 });
 

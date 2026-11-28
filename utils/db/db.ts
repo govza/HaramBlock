@@ -77,7 +77,7 @@ export class MediaCacheDatabase extends Dexie {
           '[identityKey+modelId+latticeVersion+provenance+bucketStartUs], identityKey, hostname, [reportStatus+reportChangedAt]',
       })
       .upgrade(async tx => {
-        await tx.table<IStoredImagePrediction>('imagePredictions').toCollection().modify({ provenance: 'own' });
+        await tx.table<IStoredImagePrediction>('imagePredictions').toCollection().modify({ provenance: 'local' });
         await tx
           .table<IVideoPredictionRecord>('videos')
           .toCollection()
