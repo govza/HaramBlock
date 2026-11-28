@@ -12,7 +12,7 @@ import {
 import { MIN_SCORE_THRESHOLD, strictnessToScoreThreshold } from '@/utils/scoreThreshold';
 import { ATTR, getLogger } from '@/utils/telemetry';
 
-import type { IImagePrediction, IMediaMetadata } from '@/utils/types';
+import type { IMediaMetadata, IRawImagePrediction } from '@/utils/types';
 import type { IInferenceTask } from '@/utils/types/model';
 
 const log = getLogger('prediction');
@@ -22,7 +22,7 @@ const profilerLog = getLogger('profiler');
  * One slot of a batched run: either a prediction or the error that isolated this image.
  */
 export interface BatchItemResult {
-  result?: IImagePrediction;
+  result?: IRawImagePrediction;
   error?: Error;
 }
 
@@ -43,11 +43,11 @@ interface PreparedImage {
   queueTime: number;
 }
 
-const isVideoFrame = (task: IInferenceTask): boolean => task.mediaMetadata.kind === 'frame';
+const isGifFrame = (task: IInferenceTask): boolean => task.mediaMetadata.kind === 'gifFrame';
 
 function scoreThresholdFor(task: IInferenceTask): number {
-  if (isVideoFrame(task)) return MIN_SCORE_THRESHOLD;
-  return strictnessToScoreThreshold(task.hostSettings.strictness);
+  if (isGifFrame(task)) return strictnessToScoreThreshold(task.hostSettings.strictness);
+  return MIN_SCORE_THRESHOLD;
 }
 
 /**
@@ -146,7 +146,7 @@ function buildImagePrediction(
   inferenceTime: number,
   inferenceEndAt: number,
   batchSize: number,
-): IImagePrediction {
+): IRawImagePrediction {
   const { task, mediaMetadata, imageWidth, imageHeight, bitmapWidth, bitmapHeight } = prepared;
   const { fetchTime, decodeTime, queueTime } = prepared;
 
@@ -242,7 +242,7 @@ export async function processInferenceBatch(tasks: IInferenceTask[]): Promise<Ba
             scoreThreshold: scoreThresholdFor(item.image.task),
             originalWidth: item.image.imageWidth,
             originalHeight: item.image.imageHeight,
-            includeScoreGrid: isVideoFrame(item.image.task),
+            includeScoreGrid: !isGifFrame(item.image.task),
           });
           results[item.index] = {
             result: buildImagePrediction(
@@ -289,10 +289,10 @@ export async function processInferenceBatch(tasks: IInferenceTask[]): Promise<Ba
   return results;
 }
 
-export async function processInferenceTask(task: IInferenceTask): Promise<IImagePrediction> {
+export async function processInferenceTask(task: IInferenceTask): Promise<IRawImagePrediction> {
   const [item] = await processInferenceBatch([task]);
   if (!item || item.error) {
     throw new Error(`Failed to process image task for ${task.imageSrc}`, { cause: item?.error });
   }
-  return item.result as IImagePrediction;
+  return item.result as IRawImagePrediction;
 }

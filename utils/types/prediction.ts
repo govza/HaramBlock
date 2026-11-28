@@ -46,10 +46,10 @@ export interface IMaskTransform {
 }
 
 /**
- * The inference result for one image as cached and sent to content scripts: detections, cache metadata, timings and the
- * user's Forced Visibility.
+ * What every form of an image's inference result carries, whatever its detections have been thresholded at: the
+ * detections and their mask transform, cache metadata, timings and the user's Forced Visibility.
  */
-export interface IImagePrediction {
+export interface IImageInferenceRecord {
   hostname: string;
   src: string;
   width: number;
@@ -70,6 +70,22 @@ export interface IImagePrediction {
   };
   forcedVisibility: ForcedVisibility;
   modelId?: string;
+}
+
+/**
+ * The inference result for one image as a content script consumes it: detections already thresholded at the reader
+ * host's strictness. It can never hold raw scores, which is what stops a raw record from being sent in its place.
+ */
+export interface IImagePrediction extends IImageInferenceRecord {
+  scoreGrid?: never;
+}
+
+/**
+ * An inference result before any reader's strictness is applied. For image and video frame tasks its detections are
+ * at the score floor and a semantic model adds its score grid; GIF frame tasks are already thresholded at the host's
+ * strictness. Only `imagePredictionAt` turns it into what a content script receives.
+ */
+export interface IRawImagePrediction extends IImageInferenceRecord {
   scoreGrid?: IScoreGrid;
 }
 
@@ -94,9 +110,13 @@ export interface IReportTracking {
 }
 
 /**
- * An image prediction as its cache row holds it: the prediction plus its Cloud Predictions tracking.
+ * One `imagePredictions` row: the raw record of an image (floor detections for instance models, the score grid for
+ * semantic ones) under the storage format it was written in, plus its Cloud Predictions tracking; a row in another
+ * format reads as a miss.
  */
-export interface IStoredImagePrediction extends IImagePrediction, IReportTracking {}
+export interface IStoredImagePrediction extends IRawImagePrediction, IReportTracking {
+  formatVersion: number;
+}
 
 /**
  * Run-length encoded per-cell top probability and class of a semantic model output, kept so readers

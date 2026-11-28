@@ -10,7 +10,7 @@ import {
 import {
   CacheEvictionService,
   HostSettingsService,
-  ImageCacheService,
+  ImagePredictionService,
   VideoPredictionCacheService,
   MediaFetchService,
   ModelService,
@@ -68,13 +68,13 @@ export default defineBackground({
 
     // Initialize core services (business logic layer)
     const hostSettingsService = new HostSettingsService();
-    const imageCacheService = new ImageCacheService();
+    const imagePredictionService = new ImagePredictionService(hostSettingsService);
     const iconService = new IconService();
     const modelService = new ModelService();
     const queueService = new QueueService();
 
     const videoPredictionCacheService = new VideoPredictionCacheService();
-    const inferenceService = new InferenceOrchestrationService(queueService, imageCacheService);
+    const inferenceService = new InferenceOrchestrationService(queueService, imagePredictionService);
     const mediaFetchService = new MediaFetchService();
     new FirefoxLookaheadHostService(inferenceService, hostSettingsService, videoPredictionCacheService).listen();
 
@@ -87,7 +87,7 @@ export default defineBackground({
     const backgroundRpc = provideBackgroundRpc(
       new CompositeProvideAdapter(),
       hostSettingsService,
-      imageCacheService,
+      imagePredictionService,
       inferenceService,
       iconService,
       modelService,

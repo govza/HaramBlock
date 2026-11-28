@@ -2,16 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InferenceOrchestrationService } from '@/entrypoints/background/services/inferenceOrchestrationService';
 import { QueueService } from '@/entrypoints/background/services/queueService';
+import { detection, rawImagePrediction } from '@/utils/__tests__/imagePredictionFixtures';
 import { DEFAULT_HOST_SETTINGS } from '@/utils/constants/hostsettings';
 
-import type { ImageCacheService } from '@/entrypoints/background/services/imageCacheService';
-import type { IImagePrediction, IMediaMetadata, ImageInferenceResult, IInferenceTask } from '@/utils/types';
+import type { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
+import type {
+  IImagePrediction,
+  IMediaMetadata,
+  ImageInferenceResult,
+  IInferenceTask,
+  IRawImagePrediction,
+} from '@/utils/types';
 
 const { processInferenceTask, gates } = vi.hoisted(() => {
   const gates = new Map<string, () => void>();
   const processInferenceTask = vi.fn(
     (task: { imageSrc: string }) =>
-      new Promise<IImagePrediction>(resolve => {
+      new Promise<IRawImagePrediction>(resolve => {
         gates.set(task.imageSrc, () =>
           resolve({
             src: task.imageSrc,
@@ -51,14 +58,15 @@ vi.mock('@/entrypoints/background/services/batchCollector', () => ({
   },
 }));
 
-const getCachedPredictionsBySrc = vi.fn((): Promise<IImagePrediction[]> => Promise.resolve([]));
-const storeOwn = vi.fn(() => Promise.resolve());
-const rehome = vi.fn((prediction: IImagePrediction, hostname: string) => ({ ...prediction, hostname }));
-const cacheService = { getCachedPredictionsBySrc, storeOwn, rehome } as unknown as ImageCacheService;
+const cachedPredictionFor = vi.fn((_src: string, _reader: unknown) => Promise.resolve<IImagePrediction | null>(null));
+const recordInferredPrediction = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
+  Promise.resolve(prediction as IImagePrediction),
+);
+const imagePredictionService = { cachedPredictionFor, recordInferredPrediction } as unknown as ImagePredictionService;
 
 function setup() {
   const queue = new QueueService();
-  const service = new InferenceOrchestrationService(queue, cacheService);
+  const service = new InferenceOrchestrationService(queue, imagePredictionService);
   const results: ImageInferenceResult[] = [];
   service.setOnImagePredictionsCallback(batch => results.push(...batch));
   const schedule = (imageSrc: string, priority = 0, isIncognito = false) =>
@@ -132,40 +140,55 @@ describe('InferenceOrchestrationService image dedupe', () => {
   });
 });
 
-describe('InferenceOrchestrationService incognito tabs', () => {
-  it('neither reads nor writes the image cache for an incognito tab', async () => {
-    getCachedPredictionsBySrc.mockClear();
-    storeOwn.mockClear();
-    const { results, schedule } = setup();
-    await schedule('private', 0, true);
-    await vi.waitFor(() => expect(statuses(results, 'private')).toEqual(['started']));
-    release('private');
-    await vi.waitFor(() => expect(statuses(results, 'private')).toEqual(['started', 'ok']));
-    expect(getCachedPredictionsBySrc).not.toHaveBeenCalled();
-    expect(storeOwn).not.toHaveBeenCalled();
-  });
-});
+const okPrediction = (results: ImageInferenceResult[], src: string) =>
+  results.flatMap(result => (result.status === 'ok' && result.prediction.src === src ? [result.prediction] : []))[0];
 
-describe('InferenceOrchestrationService image cache writes', () => {
-  it('stores a finished inference as a local prediction under the model that made it', async () => {
-    storeOwn.mockClear();
+describe('InferenceOrchestrationService image predictions', () => {
+  it('records a finished inference for its reader under the model that made it', async () => {
+    recordInferredPrediction.mockClear();
     const { results, schedule } = setup();
     await schedule('fresh');
     await vi.waitFor(() => expect(statuses(results, 'fresh')).toEqual(['started']));
     release('fresh');
     await vi.waitFor(() => expect(statuses(results, 'fresh')).toEqual(['started', 'ok']));
-    expect(storeOwn).toHaveBeenCalledWith(expect.objectContaining({ src: 'fresh', modelId: 'test-model' }));
+    expect(recordInferredPrediction).toHaveBeenCalledWith(
+      expect.objectContaining({ src: 'fresh', modelId: 'test-model' }),
+      { hostname: 'example.com', isIncognito: false },
+    );
   });
 
-  it('answers a cached image by rehoming its row, without storing it as a local prediction', async () => {
-    storeOwn.mockClear();
-    const cached = { src: 'cached', hostname: 'first.example', predictions: [] } as unknown as IImagePrediction;
-    getCachedPredictionsBySrc.mockResolvedValueOnce([cached]);
+  it('emits what the reader should see of a fresh result, not the raw record', async () => {
+    const seenByReader = { ...rawImagePrediction({ src: 'floor' }), predictions: [detection(0.8)] } as IImagePrediction;
+    recordInferredPrediction.mockResolvedValueOnce(seenByReader);
+    const { results, schedule } = setup();
+    await schedule('floor');
+    release('floor');
+    await vi.waitFor(() => expect(okPrediction(results, 'floor')).toBe(seenByReader));
+  });
+
+  it('answers a cached image without running or recording an inference', async () => {
+    recordInferredPrediction.mockClear();
+    const cached = rawImagePrediction({ src: 'cached' }) as IImagePrediction;
+    cachedPredictionFor.mockResolvedValueOnce(cached);
     const { results, schedule } = setup();
     await schedule('cached');
-    expect(results).toEqual([{ status: 'ok', prediction: { ...cached, hostname: 'example.com' } }]);
-    expect(rehome).toHaveBeenCalledWith(cached, 'example.com');
-    expect(storeOwn).not.toHaveBeenCalled();
+    expect(okPrediction(results, 'cached')).toBe(cached);
+    expect(cachedPredictionFor).toHaveBeenLastCalledWith('cached', { hostname: 'example.com', isIncognito: false });
+    expect(recordInferredPrediction).not.toHaveBeenCalled();
     expect(processInferenceTask).not.toHaveBeenCalledWith(expect.objectContaining({ imageSrc: 'cached' }));
+  });
+
+  it('reads and records as an incognito reader for an incognito tab', async () => {
+    const { results, schedule } = setup();
+    await schedule('private', 0, true);
+    await vi.waitFor(() => expect(statuses(results, 'private')).toEqual(['started']));
+    release('private');
+    await vi.waitFor(() => expect(statuses(results, 'private')).toEqual(['started', 'ok']));
+    const incognitoReader = { hostname: 'example.com', isIncognito: true };
+    expect(cachedPredictionFor).toHaveBeenLastCalledWith('private', incognitoReader);
+    expect(recordInferredPrediction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ src: 'private' }),
+      incognitoReader,
+    );
   });
 });

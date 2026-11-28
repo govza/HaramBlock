@@ -3,12 +3,13 @@ import { type ReactNode, useMemo, useState } from 'react';
 
 import { LoadingSpinner } from '@/entrypoints/options/components/LoadingSpinner';
 import { useHostDataContext } from '@/entrypoints/popup/context/HostDataContext';
+import { imagePredictionsAtOwnerStrictness } from '@/utils/db/imagePredictionsAtOwnerStrictness';
 import { t } from '@/utils/i18n';
 import { getLogger } from '@/utils/telemetry';
 import {
   type ForcedVisibility,
   type IElementPrediction,
-  type IImagePrediction,
+  type IStoredImagePrediction,
   type IVideoPredictionRecord,
   type PersistentIdentityKind,
 } from '@/utils/types';
@@ -26,7 +27,7 @@ const SECONDARY_BUTTON_CLASS =
 
 type CacheKind = 'images' | 'videos';
 
-type CacheRecord = IImagePrediction | IVideoPredictionRecord;
+type CacheRecord = IStoredImagePrediction | IVideoPredictionRecord;
 
 /**
  * One cached image or video prediction as the cache browser lists it.
@@ -85,17 +86,17 @@ const identityKindLabelKeys: Record<PersistentIdentityKind, string> = {
 
 const defineCacheSource = <T extends CacheRecord>({
   repository,
-  toRow,
+  toRows,
   ...rest
 }: Omit<ICacheSource, 'repository' | 'loadPage'> & {
   repository: HostScopedCacheRepository<T>;
-  toRow: (record: T) => ICacheRow;
+  toRows: (records: T[]) => ICacheRow[] | Promise<ICacheRow[]>;
 }): ICacheSource => ({
   ...rest,
   repository,
   loadPage: async (hostname, page) => {
     const { records, total, page: clampedPage } = await repository.findNewestPageByHostname(hostname, page, PAGE_SIZE);
-    return { rows: records.map(toRow), total, page: clampedPage };
+    return { rows: await toRows(records), total, page: clampedPage };
   },
 });
 
@@ -106,33 +107,35 @@ const useCacheSources = (): Record<CacheKind, ICacheSource> => {
       images: defineCacheSource({
         labelKey: 'OptionsPage.Cache.images',
         repository: imagePredictionRepository,
-        toRow: record => ({
-          key: record.src,
-          linkUrl: record.src,
-          previewUrl: record.src,
-          timestamp: record.timestamp,
-          forcedVisibility: record.forcedVisibility,
-          modelId: record.modelId,
-          predictions: record.predictions,
-          detail: t('OptionsPage.Cache.dimensions', [String(record.width), String(record.height)]),
-        }),
+        toRows: async records =>
+          (await imagePredictionsAtOwnerStrictness(records)).map(record => ({
+            key: record.src,
+            linkUrl: record.src,
+            previewUrl: record.src,
+            timestamp: record.timestamp,
+            forcedVisibility: record.forcedVisibility,
+            modelId: record.modelId,
+            predictions: record.predictions,
+            detail: t('OptionsPage.Cache.dimensions', [String(record.width), String(record.height)]),
+          })),
         Media: ({ src, className }: IMediaProps) => <img src={src} loading='lazy' alt='' className={className} />,
       }),
       videos: defineCacheSource({
         labelKey: 'OptionsPage.Cache.videos',
         repository: videoPredictionRepository,
-        toRow: record => ({
-          key: record.identityKey,
-          linkUrl: record.pageUrl,
-          previewUrl: record.sourceUrl.startsWith('blob:') ? null : record.sourceUrl,
-          kindLabel: t(identityKindLabelKeys[record.identityKind]),
-          timestamp: record.timestamp,
-          forcedVisibility: record.forcedVisibility,
-          modelId: Object.keys(record.sampleCounts).join(', ') || undefined,
-          detail: t('OptionsPage.Cache.samples', [
-            String(Object.values(record.sampleCounts).reduce((total, count) => total + count, 0)),
-          ]),
-        }),
+        toRows: records =>
+          records.map(record => ({
+            key: record.identityKey,
+            linkUrl: record.pageUrl,
+            previewUrl: record.sourceUrl.startsWith('blob:') ? null : record.sourceUrl,
+            kindLabel: t(identityKindLabelKeys[record.identityKind]),
+            timestamp: record.timestamp,
+            forcedVisibility: record.forcedVisibility,
+            modelId: Object.keys(record.sampleCounts).join(', ') || undefined,
+            detail: t('OptionsPage.Cache.samples', [
+              String(Object.values(record.sampleCounts).reduce((total, count) => total + count, 0)),
+            ]),
+          })),
         Media: ({ src, className }: IMediaProps) => <video src={src} preload='metadata' muted className={className} />,
       }),
     }),

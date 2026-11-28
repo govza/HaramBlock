@@ -16,12 +16,11 @@ import {
 import { METRIC } from '@/utils/telemetry/metrics';
 import { SPAN } from '@/utils/telemetry/roundtrip';
 
-import type { ImageCacheService } from '@/entrypoints/background/services/imageCacheService';
+import type { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
 import type { QueueService } from '@/entrypoints/background/services/queueService';
 import type {
   FrameInferenceResult,
   GifFrameInferenceResult,
-  IImagePrediction,
   IFramePrediction,
   IFrameMetadata,
   IGifFrameMetadata,
@@ -30,6 +29,7 @@ import type {
   IMediaMetadata,
   ImageInferenceResult,
   IInferenceTask,
+  IRawImagePrediction,
 } from '@/utils/types';
 
 type OnImagePredictionsCallback = (results: ImageInferenceResult[], hostname: string) => void;
@@ -68,7 +68,7 @@ export type ScheduleArgs = {
   priority: number;
   isIncognito?: boolean;
   traceparent?: string;
-  onResult?: (result: IImagePrediction | Error) => void;
+  onResult?: (result: IRawImagePrediction | Error) => void;
 };
 
 type TaskAttributes = ReturnType<typeof taskAttributes>;
@@ -151,17 +151,17 @@ export class InferenceOrchestrationService {
   private readonly cancelledSessionIds = new Set<string>();
   private readonly inFlightImages = new Map<ImageTaskKey, { task: IInferenceTask; started: boolean }>();
   private queueWaitSpans = new WeakMap<IInferenceTask, Span>();
-  private readonly resultHandlers = new WeakMap<IInferenceTask, (result: IImagePrediction | Error) => void>();
+  private readonly resultHandlers = new WeakMap<IInferenceTask, (result: IRawImagePrediction | Error) => void>();
 
   // Batches concurrent queue tasks into one session.run for dynamic-batch models.
-  private batchCollector = new BatchCollector<IInferenceTask, IImagePrediction>(tasks => processInferenceBatch(tasks), {
-    getCap: getBatchCap,
-    getPriority: task => task.priority,
-  });
+  private batchCollector = new BatchCollector<IInferenceTask, IRawImagePrediction>(
+    tasks => processInferenceBatch(tasks),
+    { getCap: getBatchCap, getPriority: task => task.priority },
+  );
 
   constructor(
     private queueService: QueueService,
-    private imageCacheService: ImageCacheService,
+    private imagePredictionService: ImagePredictionService,
   ) {
     this.setupEventHandlers();
   }
@@ -192,19 +192,17 @@ export class InferenceOrchestrationService {
     const traceContext = extractTraceparent(traceparent);
     const attributes = taskAttributes({ imageSrc, hostname, mediaMetadata });
 
-    // Only check cache for images, not video frames
-    if (mediaMetadata.kind === 'image' && !isIncognito) {
+    if (mediaMetadata.kind === 'image') {
       const cacheSpan = tracer.startSpan(SPAN.cache, { attributes }, traceContext);
       try {
-        const cachedPredictions = await this.imageCacheService.getCachedPredictionsBySrc(imageSrc);
+        const cached = await this.imagePredictionService.cachedPredictionFor(imageSrc, {
+          hostname,
+          isIncognito: isIncognito ?? false,
+        });
 
-        if (cachedPredictions && cachedPredictions.length > 0) {
-          const rehomed = cachedPredictions.map(prediction => this.imageCacheService.rehome(prediction, hostname));
-          this.sendImageResultsToContent(
-            rehomed.map(prediction => ({ status: 'ok' as const, prediction, traceparent })),
-            hostname,
-          );
-          const detectionsCount = cachedPredictions.reduce((sum, p) => sum + p.predictions.length, 0);
+        if (cached) {
+          this.sendImageResultsToContent([{ status: 'ok', prediction: cached, traceparent }], hostname);
+          const detectionsCount = cached.predictions.length;
           cacheSpan.setAttributes({ [ATTR.cacheHit]: true, [ATTR.detectionsCount]: detectionsCount });
           cacheSpan.end();
           getInstruments().requestCounter.add(1, { [ATTR.mediaKind]: 'image', [ATTR.status]: 'cached' });
@@ -376,7 +374,7 @@ export class InferenceOrchestrationService {
     });
   }
 
-  private recordRun(runSpan: Span, task: IInferenceTask, prediction: IImagePrediction, runStartedAt: number): void {
+  private recordRun(runSpan: Span, task: IInferenceTask, prediction: IRawImagePrediction, runStartedAt: number): void {
     const { processingTime } = prediction;
     const mediaKind = mediaKindOf(task.mediaMetadata);
     const timing = {
@@ -465,7 +463,7 @@ export class InferenceOrchestrationService {
     if (queued?.task === task) this.queuedPlaybackFrames.delete(task.mediaMetadata.sessionId);
   }
 
-  private async handleSuccess(task: IInferenceTask, imagePrediction: IImagePrediction): Promise<void> {
+  private async handleSuccess(task: IInferenceTask, imagePrediction: IRawImagePrediction): Promise<void> {
     const traceparent = injectTraceparent(task.traceContext);
     const resultHandler = this.resultHandlers.get(task);
     if (resultHandler) {
@@ -483,24 +481,18 @@ export class InferenceOrchestrationService {
           task.hostname,
         );
       } else {
-        if (!task.isIncognito) await this.cacheImagePrediction(task, imagePrediction);
-        this.sendImageResultsToContent([{ status: 'ok', prediction: imagePrediction, traceparent }], task.hostname);
+        const prediction = await this.imagePredictionService.recordInferredPrediction(
+          { ...imagePrediction, modelId: getCurrentModelId() ?? 'unknown' },
+          { hostname: task.hostname, isIncognito: task.isIncognito ?? false },
+        );
+        this.sendImageResultsToContent([{ status: 'ok', prediction, traceparent }], task.hostname);
       }
     } catch (error) {
       log.error('inference.result.dispatch.failed', { [ATTR.src]: task.imageSrc, error }, task.traceContext);
     }
   }
 
-  /** A cache write failure must not suppress the reply: the verdict is computed and content is waiting on it. */
-  private async cacheImagePrediction(task: IInferenceTask, imagePrediction: IImagePrediction): Promise<void> {
-    try {
-      await this.imageCacheService.storeOwn({ ...imagePrediction, modelId: getCurrentModelId() ?? 'unknown' });
-    } catch (error) {
-      log.warn('inference.cache.write.failed', { [ATTR.src]: task.imageSrc, error }, task.traceContext);
-    }
-  }
-
-  private toFramePrediction(imagePrediction: IImagePrediction, frameMetadata: IFrameMetadata): IFramePrediction {
+  private toFramePrediction(imagePrediction: IRawImagePrediction, frameMetadata: IFrameMetadata): IFramePrediction {
     return {
       mediaKey: frameMetadata.mediaKey,
       sourceUrl: frameMetadata.sourceUrl,
@@ -521,7 +513,10 @@ export class InferenceOrchestrationService {
     };
   }
 
-  private toGifFramePrediction(imagePrediction: IImagePrediction, gifMetadata: IGifFrameMetadata): IGifFramePrediction {
+  private toGifFramePrediction(
+    imagePrediction: IRawImagePrediction,
+    gifMetadata: IGifFrameMetadata,
+  ): IGifFramePrediction {
     return {
       sessionId: gifMetadata.sessionId,
       hostname: imagePrediction.hostname,
