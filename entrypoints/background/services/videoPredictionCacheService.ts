@@ -80,7 +80,11 @@ export class VideoPredictionCacheService {
   /**
    * Buffers samples this install inferred; they reach the cache on the next flush.
    */
-  storeOwn(identity: VideoIdentity, origin: IVideoCacheOrigin, samples: readonly IStoredVideoSample[]): void {
+  recordInferredSamples(
+    identity: VideoIdentity,
+    origin: IVideoCacheOrigin,
+    samples: readonly IStoredVideoSample[],
+  ): void {
     if (samples.length === 0 || !isPersistentIdentity(identity)) return;
     const model = activeModelVersion();
     const key = `${identity.key}\n${model.modelId}`;
@@ -165,7 +169,7 @@ export class VideoPredictionCacheService {
   private async write(writes: PendingWrite[]): Promise<void> {
     for (const write of writes) {
       try {
-        const becamePending = await this.repository.storeOwn(
+        const becamePending = await this.repository.putInferredSamples(
           write.identity,
           write.model,
           { ...write.origin, cacheMetadata: defaultCacheMetadata() },

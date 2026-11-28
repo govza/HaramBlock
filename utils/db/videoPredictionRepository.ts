@@ -130,7 +130,7 @@ export class VideoPredictionRepository extends HostScopedCacheRepository<IVideoP
    * reportable and loses its Report Status when it is not; an unchanged bucket keeps both. Resolves
    * whether any bucket became `pending`.
    */
-  async storeOwn(
+  async putInferredSamples(
     identity: IPersistentVideoIdentity,
     { modelId, compatibilityKey }: ICacheModelVersion,
     origin: VideoPredictionOrigin,

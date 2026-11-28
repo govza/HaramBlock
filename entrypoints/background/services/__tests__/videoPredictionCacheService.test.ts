@@ -4,7 +4,7 @@ import { VideoPredictionCacheService } from '@/entrypoints/background/services/v
 import { type IStoredVideoSample, type IVideoPredictionRecord, type IPersistentVideoIdentity } from '@/utils/types';
 
 const repository = vi.hoisted(() => ({
-  storeOwn: vi.fn(() => Promise.resolve(false)),
+  putInferredSamples: vi.fn(() => Promise.resolve(false)),
   purgeSamples: vi.fn(() => Promise.resolve()),
   setForcedVisibility: vi.fn(() => Promise.resolve(false)),
   findValidByIdentityKey: vi.fn((): Promise<IVideoPredictionRecord | undefined> => Promise.resolve(undefined)),
@@ -59,7 +59,7 @@ function sample(pointUs: number, source?: { width: number; height: number }): IS
 }
 
 const mergedCalls = () =>
-  repository.storeOwn.mock.calls.map(call => {
+  repository.putInferredSamples.mock.calls.map(call => {
     const [identity, model, , samples] = call as unknown as [
       IPersistentVideoIdentity,
       { modelId: string },
@@ -81,7 +81,7 @@ describe('VideoPredictionCacheService', () => {
 
   it('never reads or writes media whose identity is unknown', async () => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn({ kind: 'unknown' }, ORIGIN, [sample(0)]);
+    service.recordInferredSamples({ kind: 'unknown' }, ORIGIN, [sample(0)]);
     await service.setForcedVisibility({ kind: 'unknown' }, ORIGIN, 'blocked');
     await vi.runAllTimersAsync();
 
@@ -90,31 +90,31 @@ describe('VideoPredictionCacheService', () => {
       forcedVisibility: 'auto',
     });
     await expect(service.getForcedVisibility({ kind: 'unknown' })).resolves.toBe('auto');
-    expect(repository.storeOwn).not.toHaveBeenCalled();
+    expect(repository.putInferredSamples).not.toHaveBeenCalled();
     expect(repository.setForcedVisibility).not.toHaveBeenCalled();
     expect(repository.findValidByIdentityKey).not.toHaveBeenCalled();
   });
 
   it('batches publishes per identity and model until the flush interval elapses', async () => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
-    service.storeOwn(VIDEO, ORIGIN, [sample(500_000)]);
-    expect(repository.storeOwn).not.toHaveBeenCalled();
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(500_000)]);
+    expect(repository.putInferredSamples).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2000);
     expect(mergedCalls()).toEqual([{ identity: VIDEO, modelId: 'sem-i320@20260607', count: 2 }]);
   });
 
   it('files samples of new weights under an existing model id as a new cache version', async () => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await vi.advanceTimersByTimeAsync(2000);
     runtime.models[0] = { ...runtime.shipped320, basePath: '/models/sem-320-20261001', version: '20261001' };
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await vi.advanceTimersByTimeAsync(2000);
     runtime.models[0] = runtime.shipped320;
 
     expect(mergedCalls().map(call => call.modelId)).toEqual(['sem-i320@20260607', 'sem-i320@20261001']);
-    expect(repository.storeOwn).toHaveBeenCalledWith(
+    expect(repository.putInferredSamples).toHaveBeenCalledWith(
       VIDEO,
       { modelId: 'sem-i320@20261001', compatibilityKey: SEMANTIC },
       expect.anything(),
@@ -125,10 +125,10 @@ describe('VideoPredictionCacheService', () => {
 
   it('records the page a video played on with its samples and its forced visibility', async () => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.setForcedVisibility(VIDEO, ORIGIN, 'blocked');
     const page: unknown = expect.objectContaining({ pageUrl: 'https://example.com/watch/42' });
-    expect(repository.storeOwn).toHaveBeenCalledWith(VIDEO, expect.anything(), page, [sample(0)], true);
+    expect(repository.putInferredSamples).toHaveBeenCalledWith(VIDEO, expect.anything(), page, [sample(0)], true);
     expect(repository.setForcedVisibility).toHaveBeenCalledWith(VIDEO, page, 'blocked');
   });
 
@@ -139,24 +139,24 @@ describe('VideoPredictionCacheService', () => {
       durationSec: 45,
     };
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
-    service.storeOwn(other, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(other, ORIGIN, [sample(0)]);
     await vi.advanceTimersByTimeAsync(2000);
     expect(mergedCalls().map(call => call.identity.key)).toEqual([VIDEO.key, other.key]);
   });
 
   it('flushes immediately once the entry threshold is reached', async () => {
     const service = new VideoPredictionCacheService();
-    for (let i = 0; i < 50; i++) service.storeOwn(VIDEO, ORIGIN, [sample(i * 500_000)]);
+    for (let i = 0; i < 50; i++) service.recordInferredSamples(VIDEO, ORIGIN, [sample(i * 500_000)]);
     await Promise.resolve();
     expect(mergedCalls()).toEqual([{ identity: VIDEO, modelId: 'sem-i320@20260607', count: 50 }]);
   });
 
   it('flushes pending samples before persisting a forced visibility', async () => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.setForcedVisibility(VIDEO, ORIGIN, 'blocked');
-    expect(repository.storeOwn).toHaveBeenCalledBefore(repository.setForcedVisibility);
+    expect(repository.putInferredSamples).toHaveBeenCalledBefore(repository.setForcedVisibility);
     expect(repository.setForcedVisibility).toHaveBeenCalledWith(
       VIDEO,
       expect.objectContaining({ hostname: 'example.com' }),
@@ -164,11 +164,11 @@ describe('VideoPredictionCacheService', () => {
     );
   });
 
-  const reportableFlags = () => repository.storeOwn.mock.calls.map(call => (call as unknown[])[4]);
+  const reportableFlags = () => repository.putInferredSamples.mock.calls.map(call => (call as unknown[])[4]);
 
   it('stores samples of a stable video under a shipped model as reportable', async () => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.flush();
     expect(reportableFlags()).toEqual([true]);
   });
@@ -182,7 +182,7 @@ describe('VideoPredictionCacheService', () => {
     ['a video played on a page of the local network', VIDEO, { ...ORIGIN, hostname: 'nas.local' }],
   ] as const)('stores samples of %s as not reportable', async (_rule, identity, origin) => {
     const service = new VideoPredictionCacheService();
-    service.storeOwn(identity, origin, [sample(0)]);
+    service.recordInferredSamples(identity, origin, [sample(0)]);
     await service.flush();
     expect(reportableFlags()).toEqual([false]);
   });
@@ -190,7 +190,7 @@ describe('VideoPredictionCacheService', () => {
   it('stores samples of a model this build does not ship as not reportable', async () => {
     runtime.currentModelId = 'sem-retired';
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.flush();
     runtime.currentModelId = 'sem-i320';
     expect(reportableFlags()).toEqual([false]);
@@ -201,13 +201,13 @@ describe('VideoPredictionCacheService', () => {
     const service = new VideoPredictionCacheService();
     service.setOnReportPending(onReportPending);
 
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.flush();
     await service.setForcedVisibility(VIDEO, ORIGIN, 'blocked');
     expect(onReportPending).not.toHaveBeenCalled();
 
-    repository.storeOwn.mockResolvedValueOnce(true);
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    repository.putInferredSamples.mockResolvedValueOnce(true);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.flush();
     expect(onReportPending).toHaveBeenCalledTimes(1);
 
@@ -309,22 +309,22 @@ describe('VideoPredictionCacheService', () => {
   it('flushes pending samples before reading, so a reopened session never re-infers them', async () => {
     repository.findValidByIdentityKey.mockResolvedValueOnce(META);
     const service = new VideoPredictionCacheService();
-    service.storeOwn(VIDEO, ORIGIN, [sample(0)]);
+    service.recordInferredSamples(VIDEO, ORIGIN, [sample(0)]);
     await service.getCached(VIDEO, READER);
-    expect(repository.storeOwn).toHaveBeenCalledBefore(repository.readSamples);
+    expect(repository.putInferredSamples).toHaveBeenCalledBefore(repository.readSamples);
   });
 
   it('reads only after a flush already writing has committed its samples', async () => {
     repository.findValidByIdentityKey.mockResolvedValueOnce(META);
     let commitWrite = () => {};
-    repository.storeOwn.mockImplementationOnce(
+    repository.putInferredSamples.mockImplementationOnce(
       () =>
         new Promise<boolean>(resolve => {
           commitWrite = () => resolve(false);
         }),
     );
     const service = new VideoPredictionCacheService();
-    service.storeOwn(
+    service.recordInferredSamples(
       VIDEO,
       ORIGIN,
       Array.from({ length: 50 }, (_, index) => sample(index)),
