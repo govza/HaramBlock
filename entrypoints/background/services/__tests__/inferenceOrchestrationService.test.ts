@@ -15,9 +15,9 @@ import type {
   IRawImagePrediction,
 } from '@/utils/types';
 
-const { processInferenceTask, gates } = vi.hoisted(() => {
+const { inferTask, gates } = vi.hoisted(() => {
   const gates = new Map<string, () => void>();
-  const processInferenceTask = vi.fn(
+  const inferTask = vi.fn(
     (task: { imageSrc: string }) =>
       new Promise<IRawImagePrediction>(resolve => {
         gates.set(task.imageSrc, () =>
@@ -43,7 +43,7 @@ const { processInferenceTask, gates } = vi.hoisted(() => {
         );
       }),
   );
-  return { processInferenceTask, gates };
+  return { inferTask, gates };
 });
 
 vi.mock('@inference-runtime', () => ({ getCurrentModelId: () => 'test-model' }));
@@ -53,18 +53,18 @@ const cachedPredictionFor = vi.fn((_src: string, _reader: unknown) => Promise.re
 const recordInferredPrediction = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
   Promise.resolve(prediction as IImagePrediction),
 );
-const uncachedPredictionFor = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
+const thresholdedPredictionFor = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
   Promise.resolve(prediction as IImagePrediction),
 );
 const imagePredictionService = {
   cachedPredictionFor,
   recordInferredPrediction,
-  uncachedPredictionFor,
+  thresholdedPredictionFor,
 } as unknown as ImagePredictionService;
 
 function setup() {
   const inferenceRunner = new InferenceRunner(
-    tasks => Promise.all(tasks.map(async task => ({ result: await processInferenceTask(task) }))),
+    tasks => Promise.all(tasks.map(async task => ({ result: await inferTask(task) }))),
     () => 1,
   );
   const service = new InferenceOrchestrationService(inferenceRunner, imagePredictionService);
@@ -99,7 +99,7 @@ describe('InferenceOrchestrationService image dedupe', () => {
     await vi.waitFor(() => expect(statuses(results, 'a')).toEqual(['started']));
     release('a');
     await vi.waitFor(() => expect(statuses(results, 'a')).toEqual(['started', 'ok']));
-    expect(processInferenceTask).toHaveBeenCalledTimes(1);
+    expect(inferTask).toHaveBeenCalledTimes(1);
   });
 
   it('joins a queued duplicate instead of running it twice and raises its priority', async () => {
@@ -111,11 +111,11 @@ describe('InferenceOrchestrationService image dedupe', () => {
 
     release('running');
     await vi.waitFor(() => expect(statuses(results, 'queued')).toEqual(['started']));
-    const queuedTask = processInferenceTask.mock.calls.at(-1)?.[0] as IInferenceTask;
+    const queuedTask = inferTask.mock.calls.at(-1)?.[0] as IInferenceTask;
     expect(queuedTask.priority).toBe(30);
     release('queued');
     await vi.waitFor(() => expect(statuses(results, 'queued')).toEqual(['started', 'ok']));
-    expect(processInferenceTask).toHaveBeenCalledTimes(2);
+    expect(inferTask).toHaveBeenCalledTimes(2);
   });
 
   it('re-broadcasts started for a duplicate that joins an already running task', async () => {
@@ -126,7 +126,7 @@ describe('InferenceOrchestrationService image dedupe', () => {
     expect(statuses(results, 'a')).toEqual(['started', 'started']);
     release('a');
     await vi.waitFor(() => expect(statuses(results, 'a')).toEqual(['started', 'started', 'ok']));
-    expect(processInferenceTask).toHaveBeenCalledTimes(1);
+    expect(inferTask).toHaveBeenCalledTimes(1);
   });
 
   it('runs the same src again once the previous task has finished', async () => {
@@ -136,7 +136,7 @@ describe('InferenceOrchestrationService image dedupe', () => {
     release('a');
     await vi.waitFor(() => expect(statuses(results, 'a')).toEqual(['started', 'ok']));
     await schedule('a');
-    await vi.waitFor(() => expect(processInferenceTask).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(inferTask).toHaveBeenCalledTimes(2));
     release('a');
   });
 });
@@ -176,7 +176,7 @@ describe('InferenceOrchestrationService image predictions', () => {
     expect(okPrediction(results, 'cached')).toBe(cached);
     expect(cachedPredictionFor).toHaveBeenLastCalledWith('cached', { hostname: 'example.com', isIncognito: false });
     expect(recordInferredPrediction).not.toHaveBeenCalled();
-    expect(processInferenceTask).not.toHaveBeenCalledWith(expect.objectContaining({ imageSrc: 'cached' }));
+    expect(inferTask).not.toHaveBeenCalledWith(expect.objectContaining({ imageSrc: 'cached' }));
   });
 
   it('reads and records as an incognito reader for an incognito tab', async () => {
@@ -198,7 +198,7 @@ describe('InferenceOrchestrationService GIF frame predictions', () => {
   it('emits what the reader should see of a frame and caches nothing', async () => {
     recordInferredPrediction.mockClear();
     const seenByReader = { ...rawImagePrediction({ src: 'gif#0' }), predictions: [detection(0.8)] } as IImagePrediction;
-    uncachedPredictionFor.mockResolvedValueOnce(seenByReader);
+    thresholdedPredictionFor.mockResolvedValueOnce(seenByReader);
     const { service } = setup();
     const gifResults: GifFrameInferenceResult[] = [];
     service.setOnGifFramePredictionsCallback(batch => gifResults.push(...batch));
@@ -219,7 +219,7 @@ describe('InferenceOrchestrationService GIF frame predictions', () => {
       status: 'ok',
       prediction: { src: 'gif', sessionId: 's1', frameIndex: 0, predictions: [detection(0.8)] },
     });
-    expect(uncachedPredictionFor).toHaveBeenLastCalledWith(expect.objectContaining({ src: 'gif#0' }), {
+    expect(thresholdedPredictionFor).toHaveBeenLastCalledWith(expect.objectContaining({ src: 'gif#0' }), {
       hostname: 'example.com',
       isIncognito: true,
     });

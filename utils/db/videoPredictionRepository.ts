@@ -63,7 +63,7 @@ export interface VideoPredictionOrigin extends IVideoCacheOrigin {
   cacheMetadata: ICacheMetadata;
 }
 
-const ownBucketKey = (identityKey: string, modelId: string, bucketStartUs: number): SampleBucketKey => [
+const localBucketKey = (identityKey: string, modelId: string, bucketStartUs: number): SampleBucketKey => [
   identityKey,
   modelId,
   LATTICE_VERSION,
@@ -150,7 +150,7 @@ export class VideoPredictionRepository extends HostScopedCacheRepository<IVideoP
       let becamePending = false;
       const changedAt = Date.now();
       for (const [bucketStartUs, incoming] of groupByBucket(samples)) {
-        const existing = await this.buckets.get(ownBucketKey(identity.key, modelId, bucketStartUs));
+        const existing = await this.buckets.get(localBucketKey(identity.key, modelId, bucketStartUs));
         const readable = existing && isCurrentFormat(existing) ? existing : undefined;
         const existingSamples = readable?.samples ?? [];
         const merged = mergeVideoSamples(existingSamples, incoming);

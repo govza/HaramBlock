@@ -50,14 +50,14 @@ expected fails to compile.
 In the background, `ImagePredictionService` is the one module that holds raw and stored image
 records, and each of its methods answers at the reader host's strictness (from
 `HostSettingsService`): `recordInferredPrediction` caches a fresh image result,
-`cachedPredictionFor` / `cachedPredictionsFor` read the cache, and `uncachedPredictionFor`
+`cachedPredictionFor` / `cachedPredictionsFor` read the cache, and `thresholdedPredictionFor`
 thresholds a result that is never cached. Every image and GIF frame prediction leaving for a content
 script goes through it: the image `'ok'` emit after inference, the cache-hit emit,
 `BackgroundRpc.getCachedPredictions` / `getCachedImagePrediction`, and the GIF frame `'ok'` emit
-(`uncachedPredictionFor`, since GIF frames are never cached). It also owns the Incognito Tab rule:
-such a reader gets nothing from the cache and leaves nothing in it, but is still answered at its
-strictness. Video frames are the exception: they reach content raw (floor detections and score grid)
-and the video session thresholds them itself.
+(`thresholdedPredictionFor`, since GIF frames are never cached). It also owns the Incognito Tab
+rule: such a reader gets nothing from the cache and leaves nothing in it, but is still answered at
+its strictness. Video frames are the exception: they reach content raw (floor detections and score
+grid) and the video session thresholds them itself.
 
 Pages that read the table straight from IndexedDB (Cache Browser, Performance Statistics) use
 `imagePredictionsAtOwnerStrictness` to show each row at its owning host's strictness. A strictness

@@ -62,7 +62,10 @@ export class ImagePredictionService {
     return this.atReaderStrictness(prediction, reader);
   }
 
-  async uncachedPredictionFor(prediction: IRawImagePrediction, reader: IPredictionReader): Promise<IImagePrediction> {
+  async thresholdedPredictionFor(
+    prediction: IRawImagePrediction,
+    reader: IPredictionReader,
+  ): Promise<IImagePrediction> {
     return this.atReaderStrictness(prediction, reader);
   }
 
