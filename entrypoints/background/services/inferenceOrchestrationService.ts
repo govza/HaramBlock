@@ -486,7 +486,7 @@ export class InferenceOrchestrationService {
         const framePrediction = this.toFramePrediction(imagePrediction, task.mediaMetadata);
         this.sendFrameResultsToContent([{ status: 'ok', prediction: framePrediction, traceparent }], task.hostname);
       } else if (task.mediaMetadata.kind === 'gifFrame') {
-        const thresholded = await this.imagePredictionService.uncachedPredictionFor(imagePrediction, readerOf(task));
+        const thresholded = await this.imagePredictionService.thresholdedPredictionFor(imagePrediction, readerOf(task));
         const gifFramePrediction = this.toGifFramePrediction(thresholded, task.mediaMetadata);
         this.sendGifFrameResultsToContent(
           [{ status: 'ok', prediction: gifFramePrediction, traceparent }],

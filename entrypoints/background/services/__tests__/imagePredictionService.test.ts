@@ -123,9 +123,9 @@ describe('ImagePredictionService answering a prediction it does not cache', () =
     const { service, onReportPending } = setup();
     strictnessByHost.set('example.com', 0.95);
 
-    const lenient = await service.uncachedPredictionFor(inferred(), READER);
+    const lenient = await service.thresholdedPredictionFor(inferred(), READER);
     strictnessByHost.set('example.com', 0.5);
-    const strict = await service.uncachedPredictionFor(inferred(), READER);
+    const strict = await service.thresholdedPredictionFor(inferred(), READER);
 
     expect(lenient.predictions).toEqual([detection(0.1), detection(0.6)]);
     expect(strict.predictions).toEqual([detection(0.6)]);
