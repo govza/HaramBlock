@@ -12,12 +12,11 @@ export interface PostprocessContext {
   scoreThreshold: number;
   originalWidth: number;
   originalHeight: number;
-  includeScoreGrid?: boolean;
 }
 
 /**
- * Output of a Postprocessor: the predictions above threshold, the top unsafe score and, when
- * requested, the raw score grid.
+ * Output of a Postprocessor: the predictions above threshold, the top unsafe score and, for a
+ * semantic model, the raw score grid.
  */
 export interface PostprocessResult {
   predictions: IElementPrediction[];

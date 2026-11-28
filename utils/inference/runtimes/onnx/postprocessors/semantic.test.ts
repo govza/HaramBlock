@@ -44,22 +44,21 @@ const gradedScene = logits((x, y) => {
   return [3, 0, 0, 0];
 });
 
-function run(scoreThreshold: number, includeScoreGrid = false, size = { width: 128, height: 96 }) {
+function run(scoreThreshold: number, size = { width: 128, height: 96 }) {
   return processSemanticSegmentation({
     results: gradedScene,
     config,
     scoreThreshold,
     originalWidth: size.width,
     originalHeight: size.height,
-    includeScoreGrid,
   });
 }
 
 const byClass = (predictions: IElementPrediction[]) => [...predictions].sort((a, b) => a.classId - b.classId);
 
-function requestedScoreGrid() {
-  const { scoreGrid, topUnsafeScore } = run(MIN_SCORE_THRESHOLD, true);
-  if (!scoreGrid) throw new Error('score grid was requested but not built');
+function floorScoreGrid() {
+  const { scoreGrid, topUnsafeScore } = run(MIN_SCORE_THRESHOLD);
+  if (!scoreGrid) throw new Error('score grid was not built');
   return { scoreGrid, topUnsafeScore };
 }
 
@@ -73,7 +72,7 @@ const comparable = (prediction: IElementPrediction) => ({
 
 describe('semantic score grid', () => {
   it.each([0.3, 0.5, 0.7, 0.9])('rebuilds the same mask, box and mean confidence as inference at %s', threshold => {
-    const { scoreGrid } = requestedScoreGrid();
+    const { scoreGrid } = floorScoreGrid();
     const direct = byClass(run(threshold).predictions);
     const rebuilt = byClass(predictionsFromScoreGrid(scoreGrid, threshold));
 
@@ -82,17 +81,17 @@ describe('semantic score grid', () => {
   });
 
   it('keeps only target classes', () => {
-    const { scoreGrid } = requestedScoreGrid();
+    const { scoreGrid } = floorScoreGrid();
     const classNames = predictionsFromScoreGrid(scoreGrid, MIN_SCORE_THRESHOLD).map(p => p.className);
     expect(classNames.sort()).toEqual(['breast', 'genitals']);
   });
 
   it('yields no predictions above the top unsafe score', () => {
-    const { scoreGrid, topUnsafeScore } = requestedScoreGrid();
+    const { scoreGrid, topUnsafeScore } = floorScoreGrid();
     expect(predictionsFromScoreGrid(scoreGrid, Math.min(topUnsafeScore + 0.01, 1))).toEqual([]);
   });
 
-  it('is only built on request', () => {
-    expect(run(0.5).scoreGrid).toBeUndefined();
+  it('does not depend on the score threshold of the run', () => {
+    expect(run(0.9).scoreGrid).toEqual(floorScoreGrid().scoreGrid);
   });
 });

@@ -3,7 +3,6 @@
  *
  * Public API:
  * - initializeInference(): Initialize the library (call once at startup)
- * - processInferenceTask(task): Process a single image inference task
  * - processInferenceBatch(tasks): Process several tasks as one batched session.run
  * - getBatchCap(): Max images per batch for the active model (1 = no batching, e.g. on WASM)
  * - getInferenceBackend(): Get the current backend (webgpu/wasm)
@@ -18,7 +17,6 @@ import {
   getBackend,
   initializeModel,
   processInferenceBatch as runInferenceBatch,
-  processInferenceTask as runInferenceTask,
 } from '@inference-runtime';
 
 import { computeBatchCap } from '@/utils/inference/shared/modelRegistry';
@@ -27,10 +25,6 @@ import type { IInferenceTask } from '@/utils/types';
 
 export async function initializeInference(modelId?: string): Promise<void> {
   await initializeModel(modelId);
-}
-
-export function processInferenceTask(task: IInferenceTask) {
-  return runInferenceTask(task);
 }
 
 export function processInferenceBatch(tasks: IInferenceTask[]) {

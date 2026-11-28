@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { detection, rawImagePrediction } from '@/utils/__tests__/imagePredictionFixtures';
 import { mediaCacheDb } from '@/utils/db/db';
@@ -83,6 +83,13 @@ describe('ImagePredictionRepository Report Status', () => {
     });
   });
 
+  it('leaves a row in another storage format untouched', async () => {
+    await putRow('reported');
+    await mediaCacheDb.imagePredictions.update(SRC, { formatVersion: 0 });
+    await expect(repository.setForcedVisibility(SRC, 'visible', NOW)).resolves.toBe(false);
+    expect(await stored()).toMatchObject({ forcedVisibility: 'auto', reportStatus: 'reported' });
+  });
+
   it('reports nothing for a src that has no row', async () => {
     await expect(repository.setForcedVisibility(SRC, 'visible', NOW)).resolves.toBe(false);
     expect(await stored()).toBeUndefined();
@@ -126,18 +133,23 @@ describe('toStoredImagePrediction', () => {
 });
 
 describe('isLiveImagePrediction', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(FORMAT_NOW);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
   it('accepts a fresh row in the current format', () => {
-    expect(isLiveImagePrediction(toStoredImagePrediction(raw(), LOCAL), FORMAT_NOW)).toBe(true);
+    expect(isLiveImagePrediction(toStoredImagePrediction(raw(), LOCAL))).toBe(true);
   });
 
   it('treats a row written before the format marker as a miss', () => {
-    expect(isLiveImagePrediction(raw() as never, FORMAT_NOW)).toBe(false);
+    expect(isLiveImagePrediction(raw() as never)).toBe(false);
   });
 
   it('treats a row in another format as a miss', () => {
-    expect(isLiveImagePrediction({ ...toStoredImagePrediction(raw(), LOCAL), formatVersion: 0 }, FORMAT_NOW)).toBe(
-      false,
-    );
+    expect(isLiveImagePrediction({ ...toStoredImagePrediction(raw(), LOCAL), formatVersion: 0 })).toBe(false);
   });
 
   it('still expires a current-format row', () => {
@@ -145,6 +157,6 @@ describe('isLiveImagePrediction', () => {
       raw({ cacheMetadata: { createdAt: FORMAT_NOW, accessedAt: FORMAT_NOW, expires: FORMAT_NOW - 1 } }),
       LOCAL,
     );
-    expect(isLiveImagePrediction(expired, FORMAT_NOW)).toBe(false);
+    expect(isLiveImagePrediction(expired)).toBe(false);
   });
 });

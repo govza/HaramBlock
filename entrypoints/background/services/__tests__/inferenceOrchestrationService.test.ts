@@ -7,6 +7,7 @@ import { DEFAULT_HOST_SETTINGS } from '@/utils/constants/hostsettings';
 
 import type { ImagePredictionService } from '@/entrypoints/background/services/imagePredictionService';
 import type {
+  GifFrameInferenceResult,
   IImagePrediction,
   IMediaMetadata,
   ImageInferenceResult,
@@ -52,7 +53,14 @@ const cachedPredictionFor = vi.fn((_src: string, _reader: unknown) => Promise.re
 const recordInferredPrediction = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
   Promise.resolve(prediction as IImagePrediction),
 );
-const imagePredictionService = { cachedPredictionFor, recordInferredPrediction } as unknown as ImagePredictionService;
+const uncachedPredictionFor = vi.fn((prediction: IRawImagePrediction, _reader: unknown) =>
+  Promise.resolve(prediction as IImagePrediction),
+);
+const imagePredictionService = {
+  cachedPredictionFor,
+  recordInferredPrediction,
+  uncachedPredictionFor,
+} as unknown as ImagePredictionService;
 
 function setup() {
   const inferenceRunner = new InferenceRunner(
@@ -183,5 +191,38 @@ describe('InferenceOrchestrationService image predictions', () => {
       expect.objectContaining({ src: 'private' }),
       incognitoReader,
     );
+  });
+});
+
+describe('InferenceOrchestrationService GIF frame predictions', () => {
+  it('emits what the reader should see of a frame and caches nothing', async () => {
+    recordInferredPrediction.mockClear();
+    const seenByReader = { ...rawImagePrediction({ src: 'gif#0' }), predictions: [detection(0.8)] } as IImagePrediction;
+    uncachedPredictionFor.mockResolvedValueOnce(seenByReader);
+    const { service } = setup();
+    const gifResults: GifFrameInferenceResult[] = [];
+    service.setOnGifFramePredictionsCallback(batch => gifResults.push(...batch));
+
+    await service.scheduleInferenceTask({
+      input: { kind: 'src', imageSrc: 'gif#0' },
+      hostname: 'example.com',
+      hostSettings: DEFAULT_HOST_SETTINGS,
+      mediaMetadata: { kind: 'gifFrame', src: 'gif', frameIndex: 0, frameCount: 3, sessionId: 's1' },
+      priority: 0,
+      isIncognito: true,
+    });
+    await vi.waitFor(() => expect(gates.has('gif#0')).toBe(true));
+    release('gif#0');
+
+    await vi.waitFor(() => expect(gifResults).toHaveLength(1));
+    expect(gifResults[0]).toMatchObject({
+      status: 'ok',
+      prediction: { src: 'gif', sessionId: 's1', frameIndex: 0, predictions: [detection(0.8)] },
+    });
+    expect(uncachedPredictionFor).toHaveBeenLastCalledWith(expect.objectContaining({ src: 'gif#0' }), {
+      hostname: 'example.com',
+      isIncognito: true,
+    });
+    expect(recordInferredPrediction).not.toHaveBeenCalled();
   });
 });

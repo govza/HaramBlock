@@ -9,7 +9,7 @@ import {
   type PostprocessResult,
   type TypedResults,
 } from '@/utils/inference/runtimes/onnx/postprocessors';
-import { MIN_SCORE_THRESHOLD, strictnessToScoreThreshold } from '@/utils/scoreThreshold';
+import { MIN_SCORE_THRESHOLD } from '@/utils/scoreThreshold';
 import { ATTR, getLogger } from '@/utils/telemetry';
 
 import type { IMediaMetadata, IRawImagePrediction } from '@/utils/types';
@@ -43,13 +43,6 @@ interface PreparedImage {
   queueTime: number;
 }
 
-const isGifFrame = (task: IInferenceTask): boolean => task.mediaMetadata.kind === 'gifFrame';
-
-function scoreThresholdFor(task: IInferenceTask): number {
-  if (isGifFrame(task)) return strictnessToScoreThreshold(task.hostSettings.strictness);
-  return MIN_SCORE_THRESHOLD;
-}
-
 /**
  * The decoded bitmap of a task, from whichever source it arrived as (transferred bitmap, blob or URL fetch), with its
  * real dimensions and the time spent getting it.
@@ -66,8 +59,6 @@ interface ResolvedBitmap {
 const withFetchedCacheControl = (mediaMetadata: IMediaMetadata, cacheControl: string | null): IMediaMetadata =>
   mediaMetadata.kind === 'image' ? { ...mediaMetadata, cacheControl } : mediaMetadata;
 
-// Mirrors processInferenceTask's old bitmap sources: MessageChannel transferable, Firefox
-// structured-clone blob, or a URL fetch fallback.
 async function resolveBitmap(task: IInferenceTask): Promise<ResolvedBitmap> {
   // The decoded bitmap is the ground truth for dimensions. task.originalWidth carries
   // img.naturalWidth, which for srcset images with w descriptors is the density-corrected
@@ -239,10 +230,9 @@ export async function processInferenceBatch(tasks: IInferenceTask[]): Promise<Ba
           const postprocessed = postprocess({
             results: sliceBatchOutputs(typedOutputs, i, ready.length),
             config,
-            scoreThreshold: scoreThresholdFor(item.image.task),
+            scoreThreshold: MIN_SCORE_THRESHOLD,
             originalWidth: item.image.imageWidth,
             originalHeight: item.image.imageHeight,
-            includeScoreGrid: !isGifFrame(item.image.task),
           });
           results[item.index] = {
             result: buildImagePrediction(
@@ -287,12 +277,4 @@ export async function processInferenceBatch(tasks: IInferenceTask[]): Promise<Ba
   }
 
   return results;
-}
-
-export async function processInferenceTask(task: IInferenceTask): Promise<IRawImagePrediction> {
-  const [item] = await processInferenceBatch([task]);
-  if (!item || item.error) {
-    throw new Error(`Failed to process image task for ${task.imageSrc}`, { cause: item?.error });
-  }
-  return item.result as IRawImagePrediction;
 }
