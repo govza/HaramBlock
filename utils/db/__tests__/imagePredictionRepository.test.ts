@@ -12,7 +12,7 @@ import {
 } from '@/utils/db/imagePredictionRepository';
 import { encodeScoreGrid } from '@/utils/scoreGrid';
 
-import type { IRawImagePrediction, IReportTracking, ReportStatus } from '@/utils/types';
+import type { IPendingImageReport, IRawImagePrediction, IReportTracking, ReportStatus } from '@/utils/types';
 
 const SRC = 'https://cdn.example.com/a.jpg';
 const REPORTED_AT = 100;
@@ -93,6 +93,110 @@ describe('ImagePredictionRepository Report Status', () => {
   it('reports nothing for a src that has no row', async () => {
     await expect(repository.setForcedVisibility(SRC, 'visible', NOW)).resolves.toBe(false);
     expect(await stored()).toBeUndefined();
+  });
+});
+
+describe('ImagePredictionRepository sender queries', () => {
+  const repository = new ImagePredictionRepository();
+  const putTracked = (src: string, tracking: Partial<IReportTracking>, overrides: Partial<IRawImagePrediction> = {}) =>
+    repository.putInferredRow(rawImagePrediction({ src, ...overrides }), { provenance: 'local', ...tracking });
+  const putPending = (src: string, reportChangedAt: number, overrides: Partial<IRawImagePrediction> = {}) =>
+    putTracked(src, { reportStatus: 'pending', reportChangedAt, reportHostname: 'example.com' }, overrides);
+  const srcsOf = (reports: IPendingImageReport[]) => reports.map(({ prediction }) => prediction.src);
+
+  beforeEach(() => mediaCacheDb.imagePredictions.clear());
+
+  it('finds pending rows newest first, up to the limit', async () => {
+    await putPending('https://cdn.example.com/old.jpg', 1);
+    await putPending('https://cdn.example.com/new.jpg', 3);
+    await putPending('https://cdn.example.com/mid.jpg', 2);
+
+    expect(srcsOf(await repository.findPending(2))).toEqual([
+      'https://cdn.example.com/new.jpg',
+      'https://cdn.example.com/mid.jpg',
+    ]);
+  });
+
+  it('finds a pending row as its report: no tracking fields, under the hostname it is reported under', async () => {
+    await putPending(SRC, 7);
+    await repository.rehome(SRC, 'wiki.corp.internal', NOW);
+
+    const [report] = await repository.findPending(1);
+
+    expect(report).toMatchObject({ formatVersion: 1, reportChangedAt: 7, prediction: { hostname: 'example.com' } });
+    expect(report?.prediction).not.toHaveProperty('reportHostname');
+    expect(report?.prediction).not.toHaveProperty('reportStatus');
+    expect(report?.prediction).not.toHaveProperty('provenance');
+  });
+
+  it('never finds a pending row that kept no hostname to be reported under', async () => {
+    await putTracked(SRC, { reportStatus: 'pending', reportChangedAt: 1 });
+
+    await expect(repository.findPending(10)).resolves.toEqual([]);
+  });
+
+  it('finds only pending rows that changed before the quiet bound', async () => {
+    await putPending('https://cdn.example.com/settled.jpg', 1);
+    await putPending('https://cdn.example.com/busy.jpg', 5);
+
+    expect(srcsOf(await repository.findPending(10, 5))).toEqual(['https://cdn.example.com/settled.jpg']);
+  });
+
+  it('skips reported, rejected, untracked, expired and other-format rows', async () => {
+    await putTracked('https://cdn.example.com/reported.jpg', { reportStatus: 'reported', reportChangedAt: 1 });
+    await putTracked('https://cdn.example.com/rejected.jpg', { reportStatus: 'rejected', reportChangedAt: 1 });
+    await putTracked('https://cdn.example.com/untracked.jpg', {});
+    await putPending('https://cdn.example.com/expired.jpg', 1, {
+      cacheMetadata: { createdAt: 0, accessedAt: 0, expires: 1 },
+    });
+    await putPending('https://cdn.example.com/old-format.jpg', 1);
+    await mediaCacheDb.imagePredictions.update('https://cdn.example.com/old-format.jpg', { formatVersion: 0 });
+
+    await expect(repository.findPending(10)).resolves.toEqual([]);
+  });
+
+  it('marks a row reported when it is unchanged since the read', async () => {
+    await putPending(SRC, REPORTED_AT);
+    await repository.markReported(SRC, REPORTED_AT);
+    expect(await stored()).toMatchObject({ reportStatus: 'reported', reportChangedAt: REPORTED_AT });
+  });
+
+  it('keeps a row pending when it changed since the read', async () => {
+    await putPending(SRC, REPORTED_AT);
+    await repository.setForcedVisibility(SRC, 'visible', NOW);
+    await repository.markReported(SRC, REPORTED_AT);
+    expect(await stored()).toMatchObject({ reportStatus: 'pending', reportChangedAt: NOW });
+  });
+
+  it('marks a row rejected only when it is unchanged since the read', async () => {
+    await putPending(SRC, REPORTED_AT);
+    await putPending('https://cdn.example.com/changed.jpg', NOW);
+
+    await repository.markRejected(SRC, REPORTED_AT);
+    await repository.markRejected('https://cdn.example.com/changed.jpg', REPORTED_AT);
+
+    expect(await stored()).toMatchObject({ reportStatus: 'rejected' });
+    expect(await mediaCacheDb.imagePredictions.get('https://cdn.example.com/changed.jpg')).toMatchObject({
+      reportStatus: 'pending',
+    });
+  });
+
+  it('marks nothing for a src that has no row', async () => {
+    await repository.markReported(SRC, REPORTED_AT);
+    await repository.markRejected(SRC, REPORTED_AT);
+    expect(await stored()).toBeUndefined();
+  });
+
+  it('puts rejected rows back to pending, keeping their change time', async () => {
+    await putTracked(SRC, { reportStatus: 'rejected', reportChangedAt: REPORTED_AT });
+    await putTracked('https://cdn.example.com/reported.jpg', { reportStatus: 'reported', reportChangedAt: 1 });
+
+    await expect(repository.requeueRejected()).resolves.toBe(1);
+
+    expect(await stored()).toMatchObject({ reportStatus: 'pending', reportChangedAt: REPORTED_AT });
+    expect(await mediaCacheDb.imagePredictions.get('https://cdn.example.com/reported.jpg')).toMatchObject({
+      reportStatus: 'reported',
+    });
   });
 });
 

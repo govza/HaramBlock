@@ -128,6 +128,17 @@ export interface IStoredImagePrediction extends IRawImagePrediction, IReportTrac
 }
 
 /**
+ * A pending image row as a report carries it: the raw record without its Cloud Predictions tracking, under the page
+ * hostname that passed the eligibility filter, with its storage format and the change time that settling it must
+ * still match.
+ */
+export interface IPendingImageReport {
+  prediction: IRawImagePrediction;
+  formatVersion: number;
+  reportChangedAt: number;
+}
+
+/**
  * Run-length encoded per-cell top probability and class of a semantic model output, kept so readers
  * can re-threshold it at their own strictness.
  */

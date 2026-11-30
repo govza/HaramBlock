@@ -1,3 +1,5 @@
+import Dexie from 'dexie';
+
 import { isCacheDisabled } from '@/utils/db/cacheAvailability';
 import { mediaCacheDb } from '@/utils/db/db';
 import { HostScopedCacheRepository } from '@/utils/db/hostScopedCacheRepository';
@@ -5,9 +7,11 @@ import { isValidPrediction } from '@/utils/db/predictionValidity';
 import { getEffectiveHostname } from '@/utils/hostnameUtil';
 import {
   type ForcedVisibility,
+  type IPendingImageReport,
   type IRawImagePrediction,
   type IReportTracking,
   type IStoredImagePrediction,
+  type ReportStatus,
 } from '@/utils/types';
 
 export const IMAGE_PREDICTION_FORMAT_VERSION = 1;
@@ -27,6 +31,19 @@ export const toStoredImagePrediction = (
   formatVersion: IMAGE_PREDICTION_FORMAT_VERSION,
   ...tracking,
 });
+
+const toPendingImageReport = ({
+  provenance: _provenance,
+  servedAt: _servedAt,
+  reportStatus: _reportStatus,
+  reportChangedAt,
+  reportHostname,
+  formatVersion,
+  ...prediction
+}: IStoredImagePrediction): IPendingImageReport[] =>
+  reportHostname === undefined || reportChangedAt === undefined
+    ? []
+    : [{ prediction: { ...prediction, hostname: reportHostname }, formatVersion, reportChangedAt }];
 
 /**
  * Repository for managing image prediction cache records
@@ -157,6 +174,53 @@ export class ImagePredictionRepository extends HostScopedCacheRepository<IStored
         becamePending = true;
       });
     return becamePending;
+  }
+
+  /**
+   * The newest live rows waiting to be reported, optionally only those whose last change is older than `quietBefore`.
+   * A row that kept no hostname to be reported under is never found.
+   */
+  async findPending(limit: number, quietBefore?: number): Promise<IPendingImageReport[]> {
+    if (isCacheDisabled) return [];
+    const rows = await this.table
+      .where('[reportStatus+reportChangedAt]')
+      .between(['pending', Dexie.minKey], ['pending', quietBefore ?? Dexie.maxKey])
+      .reverse()
+      .filter(row => isLiveImagePrediction(row) && row.reportHostname !== undefined)
+      .limit(limit)
+      .toArray();
+    return rows.flatMap(toPendingImageReport);
+  }
+
+  /**
+   * Settles a sent row only when it has not changed since it was read, so a change made during the send is sent again.
+   */
+  async markReported(src: string, reportChangedAt: number): Promise<void> {
+    await this.settlePending(src, reportChangedAt, 'reported');
+  }
+
+  async markRejected(src: string, reportChangedAt: number): Promise<void> {
+    await this.settlePending(src, reportChangedAt, 'rejected');
+  }
+
+  /**
+   * After an extension update, the server may accept what it refused before.
+   */
+  async requeueRejected(): Promise<number> {
+    if (isCacheDisabled) return 0;
+    return this.table
+      .where('[reportStatus+reportChangedAt]')
+      .between(['rejected', Dexie.minKey], ['rejected', Dexie.maxKey])
+      .modify({ reportStatus: 'pending' });
+  }
+
+  private async settlePending(src: string, reportChangedAt: number, reportStatus: ReportStatus): Promise<void> {
+    if (isCacheDisabled) return;
+    await this.table
+      .where('src')
+      .equals(src)
+      .and(row => row.reportStatus === 'pending' && row.reportChangedAt === reportChangedAt)
+      .modify({ reportStatus });
   }
 
   async touch(src: string, accessedAt: number): Promise<void> {
