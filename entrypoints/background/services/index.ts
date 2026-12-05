@@ -8,3 +8,4 @@ export { ModelService } from '@/entrypoints/background/services/modelService';
 export { InferenceRunner } from '@/entrypoints/background/services/inferenceRunner';
 export { VideoPredictionCacheService } from '@/entrypoints/background/services/videoPredictionCacheService';
 export { InferenceOrchestrationService } from '@/entrypoints/background/services/inferenceOrchestrationService';
+export { CloudReportingService } from '@/entrypoints/background/services/cloudReportingService';

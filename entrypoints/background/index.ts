@@ -1,5 +1,6 @@
 import { getAvailableModels } from '@inference-runtime';
 
+import { DiwanApi } from '@/api';
 import {
   ContextMenuListener,
   initDataCollectionListener,
@@ -17,6 +18,7 @@ import {
   InferenceRunner,
   InferenceOrchestrationService,
   IconService,
+  CloudReportingService,
 } from '@/entrypoints/background/services';
 import {
   BALANCED_MODEL_ID,
@@ -74,6 +76,9 @@ export default defineBackground({
     const inferenceRunner = new InferenceRunner(processInferenceBatch, getBatchCap);
 
     const videoPredictionCacheService = new VideoPredictionCacheService();
+    const cloudReportingService = new CloudReportingService(new DiwanApi());
+    cloudReportingService.listen();
+    imagePredictionService.setOnReportPending(() => void cloudReportingService.onReportPending());
     const inferenceService = new InferenceOrchestrationService(inferenceRunner, imagePredictionService);
     const mediaFetchService = new MediaFetchService();
     new FirefoxLookaheadHostService(inferenceService, hostSettingsService, videoPredictionCacheService).listen();
