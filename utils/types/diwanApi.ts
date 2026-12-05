@@ -1,6 +1,7 @@
 import type {
   ForcedVisibility,
   IImagePrediction,
+  IRawImagePrediction,
   IStoredVideoSample,
   IVideoSampleBucket,
 } from '@/utils/types/prediction';
@@ -8,11 +9,13 @@ import type {
 export type CloudMedia = { url: string } | { key: string };
 
 /**
- * One Local Prediction of an image as it is reported: the cached record, which already names the
- * media URL, the page's hostname and the Forced Visibility, with its model's compatibility key.
+ * One Local Prediction of an image as it is reported: the raw cached record at the score floor, which
+ * names the media URL, the page hostname that passed the eligibility filter and the Forced
+ * Visibility, with the storage format it was written in and its model's compatibility key.
  */
 export interface ICloudImageReport {
-  prediction: IImagePrediction;
+  prediction: IRawImagePrediction;
+  formatVersion: number;
   compatibilityKey: string;
 }
 

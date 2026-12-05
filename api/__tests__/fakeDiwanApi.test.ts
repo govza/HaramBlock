@@ -7,12 +7,12 @@ import type {
   ServedImagePrediction,
   ICloudImageReportsRequest,
   ICloudVideoReportRequest,
-  IImagePrediction,
+  IRawImagePrediction,
 } from '@/utils/types';
 
 const imageReports = (src: string): ICloudImageReportsRequest => ({
   reporterId: 'reporter',
-  reports: [{ prediction: { src } as IImagePrediction, compatibilityKey: 'segment:person' }],
+  reports: [{ prediction: { src } as IRawImagePrediction, formatVersion: 1, compatibilityKey: 'segment:person' }],
 });
 
 const videoReport = (key: string): ICloudVideoReportRequest => ({
