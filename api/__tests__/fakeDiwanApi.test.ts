@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FakeCloudPredictionsClient } from '@/utils/cloudPredictions/testing/fakeCloudPredictionsClient';
+import { FakeDiwanApi } from '@/api/testing/fakeDiwanApi';
 
 import type {
   CloudLookupHit,
@@ -35,9 +35,9 @@ const imageHit = (url: string): CloudLookupHit => ({
   prediction: { src: url } as ServedImagePrediction,
 });
 
-describe('FakeCloudPredictionsClient', () => {
+describe('FakeDiwanApi', () => {
   it('accepts reports and remembers what it was sent', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
     const images = imageReports('https://cdn.example/a.jpg');
     const video = videoReport('youtube:abc');
 
@@ -49,7 +49,7 @@ describe('FakeCloudPredictionsClient', () => {
   });
 
   it('answers a lookup with the hits it serves and nothing for the rest', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
     const hit = imageHit('https://cdn.example/a.jpg');
     cloud.serve(hit);
 
@@ -63,7 +63,7 @@ describe('FakeCloudPredictionsClient', () => {
   });
 
   it('does not confuse a media key with a media URL of the same text', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
     cloud.serve({ ...imageHit('same'), media: { key: 'same' } });
 
     await expect(cloud.lookUpPredictions({ model: 'model@1', media: [{ url: 'same' }] })).resolves.toEqual({
@@ -73,7 +73,7 @@ describe('FakeCloudPredictionsClient', () => {
   });
 
   it('answers the next calls with scripted failures, in order, then recovers', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
     cloud.failNext({ status: 'retryAfter', retryAfterMs: 5000 }, { status: 'rejected' });
 
     await expect(cloud.reportImages(imageReports('https://cdn.example/a.jpg'))).resolves.toEqual({
@@ -86,7 +86,7 @@ describe('FakeCloudPredictionsClient', () => {
   });
 
   it('holds calls while stalled and answers them once released', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
     cloud.stall();
 
     const pending = cloud.reportImages(imageReports('https://cdn.example/a.jpg'));
@@ -98,7 +98,7 @@ describe('FakeCloudPredictionsClient', () => {
   });
 
   it('fails a stalled call when its caller aborts it', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
     cloud.stall();
     const abort = new AbortController();
 
@@ -109,7 +109,7 @@ describe('FakeCloudPredictionsClient', () => {
   });
 
   it('fails a call whose signal is already aborted', async () => {
-    const cloud = new FakeCloudPredictionsClient();
+    const cloud = new FakeDiwanApi();
 
     await expect(cloud.reportImages(imageReports('https://cdn.example/a.jpg'), AbortSignal.abort())).resolves.toEqual({
       status: 'failed',

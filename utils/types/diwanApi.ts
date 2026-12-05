@@ -87,7 +87,7 @@ export type CloudLookupOutcome = { status: 'ok'; hits: CloudLookupHit[] } | Clou
  * a pause it asked for, `failed` anything else worth retrying (network error, server error, an
  * aborted call).
  */
-export interface ICloudPredictionsClient {
+export interface IDiwanApi {
   reportImages(request: ICloudImageReportsRequest, signal?: AbortSignal): Promise<CloudReportOutcome>;
   reportVideo(request: ICloudVideoReportRequest, signal?: AbortSignal): Promise<CloudReportOutcome>;
   lookUpPredictions(request: ICloudLookupRequest, signal?: AbortSignal): Promise<CloudLookupOutcome>;

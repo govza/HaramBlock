@@ -4,7 +4,7 @@ import type {
   CloudLookupOutcome,
   CloudMedia,
   CloudReportOutcome,
-  ICloudPredictionsClient,
+  IDiwanApi,
   ICloudImageReportsRequest,
   ICloudLookupRequest,
   ICloudVideoReportRequest,
@@ -16,7 +16,7 @@ const mediaId = (media: CloudMedia): string => ('url' in media ? `url:${media.ur
  * In-memory Shared Prediction Cache for service tests. It accepts every report, answers lookups from the hits given
  * to `serve`, and can be scripted to fail its next calls or to hold them until released or aborted.
  */
-export class FakeCloudPredictionsClient implements ICloudPredictionsClient {
+export class FakeDiwanApi implements IDiwanApi {
   readonly imageReportCalls: ICloudImageReportsRequest[] = [];
   readonly videoReportCalls: ICloudVideoReportRequest[] = [];
   readonly lookupCalls: ICloudLookupRequest[] = [];
