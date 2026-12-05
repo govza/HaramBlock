@@ -13,6 +13,7 @@ export const LOOKUP_BATCH_WINDOW_MS = 100;
 export const LOOKUP_BATCH_SIZE = 100;
 export const LOOKUP_TIMEOUT_MS = 3 * SECOND_MS;
 
+export const BACKOFF_INITIAL_MS = MINUTE_MS;
 export const BACKOFF_CEILING_MS = HOUR_MS;
 export const RETRY_AFTER_CAP_MS = DAY_MS;
 
