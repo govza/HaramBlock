@@ -3,8 +3,8 @@
 Opt-in sharing of the predictions this install computes with the Shared Prediction Cache (Diwan),
 and later receiving predictions other installs computed. Users read "mask" for a prediction and
 "Install ID" for the Reporter ID. This page covers consent, the switch, the eligibility filter, the
-Report Status of cached records, and the server configuration and the client seam; the real client,
-the sender and the lookup are not built yet.
+Report Status of cached records, the server configuration and the api seam, and the reporting
+service for image reports; the real api, video reports and the lookup are not built yet.
 
 ## Consent state
 
@@ -53,8 +53,8 @@ tab is not shown again. Nothing is in the popup.
 ## Eligibility filter
 
 `utils/cloudPredictions/eligibility.ts`: the one pure answer to "may this media be shared", for the
-sender (`isEligibleForReport`) and the lookup (`isEligibleForLookup`). It reads syntax and record
-facts only: no DNS, no network, no settings. Host policy is not an input.
+reporting service (`isEligibleForReport`) and the lookup (`isEligibleForLookup`). It reads syntax
+and record facts only: no DNS, no network, no settings. Host policy is not an input.
 
 - **Media URL.** Rejected when it is not `http(s)`, carries userinfo, or its host is `localhost`, an
   IP literal in a private range (loopback, RFC 1918, link-local, carrier-grade NAT, unspecified,
@@ -83,7 +83,7 @@ Image rows (`imagePredictions`) and video sample buckets (`videoSampleBuckets`) 
   records arrive with the lookup release. Provenance is part of the video bucket key.
 - `reportStatus?: 'pending' | 'reported' | 'rejected'` and `reportChangedAt?`, the time the record
   last changed in a way a report carries. Both tables index `[reportStatus+reportChangedAt]`, the
-  one index every sender query uses.
+  one index every reporting query uses.
 
 No status means never reported. The rules, all applied where the row is written:
 
@@ -112,7 +112,8 @@ No status means never reported. The rules, all applied where the row is written:
   toggled or not: their `cacheControl` may be a synthesised value. v4 video buckets are dropped.
 
 Both cache services call the listener given to `setOnReportPending` whenever a record became
-`pending`; the sender will create its alarm on it. Nothing is sent yet.
+`pending`; `CloudReportingService` schedules its alarm on the image service's. The video service's
+is not wired yet, so pending video buckets wait.
 
 Tests run these rules and the v4 → v5 migration against real Dexie on `fake-indexeddb`
 (`utils/db/__tests__/`).
@@ -124,10 +125,10 @@ is fetched from the server for configuration: no remote off switch, no config en
 
 - **`WXT_CLOUD_PREDICTIONS_URL`**: the server URL. `wxt.config.ts` reads it and bakes it in as
   `__HB_CLOUD_PREDICTIONS_URL__`, which only `utils/cloudPredictions/config.ts` reads. The address
-  itself (`CLOUD_PREDICTIONS_URL`) is for the client module alone; everything else, `isOn()`
-  included, asks `IS_CLOUD_PREDICTIONS_SERVER_CONFIGURED`. There is no default: a build without it
-  fails. Outside development mode it must be `https://`. A development build may use `http://` (a
-  local Diwan) or leave it empty, which keeps `isOn()` false.
+  itself (`CLOUD_PREDICTIONS_URL`) is for the api module alone; everything else, `isOn()` included,
+  asks `IS_CLOUD_PREDICTIONS_SERVER_CONFIGURED`. There is no default: a build without it fails.
+  Outside development mode it must be `https://`. A development build may use `http://` (a local
+  Diwan) or leave it empty, which keeps `isOn()` false.
 - **`WXT_CLOUD_PREDICTIONS_REPORT`**: `true` or `false`, anything else fails the build. Baked in as
   `__HB_CLOUD_PREDICTIONS_REPORT__` (`IS_CLOUD_PREDICTIONS_REPORT_ENABLED`). `false` stops this
   build reporting and leaves lookups; set it while running unshipped inference changes. Never a user
@@ -141,12 +142,12 @@ is fetched from the server for configuration: no remote off switch, no config en
 - The rules are `resolveCloudPredictionsBuildConfig` (`scripts/cloudPredictionsBuildConfig.ts`).
   Vitest defines the two constants itself (`vitest.config.ts`).
 
-## Client seam
+## Api seam
 
-`ICloudPredictionsClient` (`utils/types/cloudPredictionsClient.ts`) is the one way background
-services talk to the server: `reportImages` (`POST /api/image-reports`), `reportVideo`
-(`POST /api/video-reports`, one bucket) and `lookUpPredictions` (`POST /api/prediction-lookups`,
-hits only). Each takes an optional `AbortSignal` and resolves to a typed outcome, never throwing:
+`IDiwanApi` (`utils/types/diwanApi.ts`) is the one way background services talk to the server:
+`reportImages` (`POST /api/image-reports`), `reportVideo` (`POST /api/video-reports`, one bucket)
+and `lookUpPredictions` (`POST /api/prediction-lookups`, hits only). Each takes an optional
+`AbortSignal` and resolves to a typed outcome, never throwing:
 
 | Outcome      | Meaning                                                            |
 | ------------ | ------------------------------------------------------------------ |
@@ -155,14 +156,54 @@ hits only). Each takes an optional `AbortSignal` and resolves to a typed outcome
 | `retryAfter` | the server asked for a pause (429), with `retryAfterMs`            |
 | `failed`     | network error, server error or an aborted call: retry with backoff |
 
-The request and hit shapes are hand-written until Diwan's OpenAPI document exists; the real client
-then types them from `openapi-typescript` output. An image hit carries no hostname and no Forced
-Visibility: other users' toggles are never received. No real client exists yet.
+The request and hit shapes are hand-written until Diwan's OpenAPI document exists; the real api then
+types them from `openapi-typescript` output. An image hit carries no hostname and no Forced
+Visibility: other users' toggles are never received. No real api exists yet: the background is given
+`DiwanApi` (`api/diwanApi.ts`), whose every call is `failed` without touching the network, so
+records stay `pending` until a build carries the real one.
 
-Service tests use `FakeCloudPredictionsClient`
-(`utils/cloudPredictions/testing/fakeCloudPredictionsClient.ts`): it records calls, accepts reports,
+Service tests use `FakeDiwanApi` (`api/testing/fakeDiwanApi.ts`): it records calls, accepts reports,
 answers lookups from `serve(hit)`, fails the next calls with `failNext(...)`, and holds calls
 between `stall()` and `release()` (an aborted held call is `failed`).
+
+## CloudReportingService
+
+`entrypoints/background/services/cloudReportingService.ts`: shares pending image rows with the
+Shared Prediction Cache from the background, never from a content script. It works on
+`ImagePredictionRepository` directly, as `CacheEvictionService` does, through
+`findPending(limit, quietBefore?)` (live current-format `pending` rows, newest first, each as an
+`IPendingImageReport`: the raw record without its tracking fields, `hostname` set to
+`reportHostname`), `markReported(src, reportChangedAt)`, `markRejected(src, reportChangedAt)` and
+`requeueRejected()`. Both marks apply only when `reportChangedAt` is unchanged since the read, so a
+record changed during the send stays `pending` and is sent again whole.
+
+- **Gate.** It sends only while `WXT_CLOUD_PREDICTIONS_REPORT` is on and `isOn()` holds. Off, the
+  alarm is cleared and statuses stay; switching on (`onCloudPredictionsChange`) schedules it again,
+  so records cached meanwhile, including those made between the update and the agree click, are
+  sent.
+- **Timer.** One one-shot `browser.alarms` alarm, `cloudPredictionsReport`, exists only while it is
+  on and a `pending` row exists. It is created on `onReportPending` and at startup, 60 s ± 30 s
+  ahead, and never pushed back by later records. Each flush ends by clearing it and scheduling the
+  next one when records still wait. Nothing is called when nothing is pending.
+- **Per flush.** One `reportImages` call of up to 200 rows. A report carries the raw row without its
+  tracking fields, with `hostname` set to `reportHostname` (never the row's current `hostname`), its
+  Forced Visibility, `formatVersion` and its model's compatibility key, plus the Reporter ID. Never
+  a page URL. A row whose model no longer ships is marked `rejected` locally, unsent; a `pending`
+  row that kept no `reportHostname` is never found, so never sent.
+- **Failures.** `failed` (network, 5xx) and `retryAfter` (429) leave rows `pending`. The next
+  attempt waits `Retry-After` capped at 24 h, otherwise 1 min doubling per failure up to 1 h; an
+  answer from the server (`ok` or `rejected`) resets it. The failure count and next allowed time
+  live in `browser.storage.session` under `cloudPredictionsReportBackoff`, so they survive
+  service-worker death and reset on browser restart. An alarm firing early only re-arms for the
+  allowed time.
+- **400.** `rejected` marks every row of that call `rejected`, logged, with no user message. Such a
+  row is sent again once it changes (a Forced Visibility flip makes it `pending`) or after an
+  extension update (`runtime.onInstalled` with `update` calls `requeueRejected`).
+- **Expiry.** Expired rows are never sent, and `deleteExpired` drops them whatever their status.
+
+Tests: `entrypoints/background/services/__tests__/cloudReportingService.test.ts` (fake api, real
+Dexie on `fake-indexeddb`, `fakeBrowser` alarms and storage) and the query tests in
+`utils/db/__tests__/imagePredictionRepository.test.ts`.
 
 ## Timings
 
@@ -176,13 +217,13 @@ changed by a release only.
 | `IMAGE_REPORTS_PER_FLUSH` / `VIDEO_REPORTS_PER_FLUSH` | 200 / 10     |
 | `LOOKUP_BATCH_WINDOW_MS` / `LOOKUP_BATCH_SIZE`        | 100 ms / 100 |
 | `LOOKUP_TIMEOUT_MS`                                   | 3 s          |
-| `BACKOFF_CEILING_MS`                                  | 1 h          |
+| `BACKOFF_INITIAL_MS` / `BACKOFF_CEILING_MS`           | 1 min / 1 h  |
 | `RETRY_AFTER_CAP_MS`                                  | 24 h         |
 | `SERVED_LIFETIME_MS`                                  | 7 days       |
 
 ## Manifest
 
-`alarms` permission (for the sender), and on Firefox
+`alarms` permission (for the reporting service), and on Firefox
 `data_collection_permissions: { required: ['none'], optional: ['browsingActivity', 'websiteContent'] }`.
 
 ## E2E
