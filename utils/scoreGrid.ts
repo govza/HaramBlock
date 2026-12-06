@@ -3,7 +3,7 @@ import { encodeMaskRLE } from '@/utils/rle';
 import type { IElementPrediction, IScoreGrid } from '@/utils/types';
 
 /**
- * Dimensions of a score grid and the size of one cell in model-input pixels.
+ * Dimensions of a score grid and the size of one cell in original-image pixels.
  */
 export interface GridGeometry {
   width: number;
